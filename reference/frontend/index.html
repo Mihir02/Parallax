@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallax — semantic API diff</title>
+<style>
+  :root {
+    --bg: #0C0F14;
+    --panel: #131820;
+    --panel2: #0F141B;
+    --border: #232B37;
+    --border-soft: #1B222D;
+    --text: #DCE4EE;
+    --muted: #8B96A8;
+    --faint: #5B6678;
+    --accent: #4CC2FF;
+    --envb: #B18CFF;
+    --added: #46C97C;
+    --removed: #F0625D;
+    --modified: #E3B341;
+    --structural: #B18CFF;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); display: flex; flex-direction: column; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #26303E; border-radius: 6px; border: 2px solid var(--bg); }
+  ::-webkit-scrollbar-track { background: transparent; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* ---------- chrome ---------- */
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--panel2); flex-shrink: 0; }
+  .wordmark { font-family: var(--mono); font-weight: 700; font-size: 15px; letter-spacing: 0.14em; }
+  .wordmark b { color: var(--accent); font-weight: 700; }
+  .tagline { font-size: 11.5px; color: var(--faint); }
+  #demoBadge { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--modified); border: 1px solid rgba(227,179,65,.27); background: rgba(227,179,65,.07); border-radius: 4px; padding: 2px 8px; display: none; }
+  #proxyBadge { margin-left: auto; font-family: var(--mono); font-size: 10.5px; border-radius: 4px; padding: 2px 8px; }
+  #proxyBadge.on  { color: var(--added); border: 1px solid rgba(70,201,124,.27); background: rgba(70,201,124,.07); }
+  #proxyBadge.off { color: var(--removed); border: 1px solid rgba(240,98,93,.27); background: rgba(240,98,93,.07); }
+
+  .layout { display: flex; flex: 1; min-height: 0; }
+
+  /* ---------- sidebar ---------- */
+  aside { width: 320px; flex-shrink: 0; border-right: 1px solid var(--border); background: var(--panel2); display: flex; flex-direction: column; padding: 14px; gap: 14px; overflow-y: auto; }
+  .step { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+  .btn { cursor: pointer; font-family: var(--sans); font-size: 12.5px; color: var(--muted); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; }
+  .btn:hover { color: var(--text); border-color: #35404F; }
+  .btn.primary { color: #08131A; font-weight: 600; background: var(--accent); border-color: var(--accent); }
+  .btn.primary:hover { color: #08131A; filter: brightness(1.08); }
+  .btn.primary:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+  .btnrow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .colinfo { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .colinfo b { color: var(--text); font-weight: 600; }
+  .err { font-family: var(--mono); font-size: 11px; color: var(--removed); margin-top: 8px; white-space: pre-wrap; }
+
+  #endpointBlock { display: none; flex-direction: column; min-height: 120px; flex: 1; }
+  #endpointList { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; min-height: 0; }
+  .folder { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); padding: 10px 8px 4px; }
+  .ep { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; cursor: pointer; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 6px 8px; color: inherit; font: inherit; }
+  .ep:hover { background: rgba(255,255,255,0.03); }
+  .ep.active { border-color: rgba(76,194,255,.33); background: rgba(76,194,255,.06); }
+  .ep .m { font-family: var(--mono); font-size: 10px; font-weight: 700; width: 42px; flex-shrink: 0; }
+  .ep .n { font-size: 12.5px; color: var(--muted); display: block; }
+  .ep.active .n { color: var(--text); }
+  .ep .p { font-family: var(--mono); font-size: 10.5px; color: var(--faint); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ep > span:last-child { min-width: 0; }
+
+  label.field { display: block; }
+  label.field > span { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); display: block; margin-bottom: 4px; }
+  input[type=text], input[type=password], input[type=url], textarea {
+    width: 100%; background: var(--panel2); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-family: var(--mono); font-size: 12px; padding: 7px 9px; outline: none;
+  }
+  input:focus, textarea:focus { border-color: rgba(76,194,255,.4); }
+  input::placeholder, textarea::placeholder { color: #4A5568; }
+  .envcol { display: flex; flex-direction: column; gap: 10px; }
+  .authwrap { position: relative; }
+  .authwrap input { padding-right: 36px; }
+  .eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: var(--muted); font-size: 14px; padding: 2px; }
+  .hint { font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+  .varrow { display: grid; grid-template-columns: minmax(72px, 38%) 1fr; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .varrow .vk { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .varrow input { padding: 5px 8px; font-size: 11.5px; }
+  .varrow input.warn { border-color: rgba(227,179,65,.5); }
+  .varhint-warn { color: var(--modified); }
+
+  /* ---------- main ---------- */
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .center { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; text-align: center; padding: 24px; }
+  .bigsym { font-family: var(--mono); font-size: 40px; color: var(--border); }
+  .introtext { max-width: 440px; font-size: 14px; color: var(--muted); line-height: 1.7; }
+
+  #metaRow { padding: 12px 16px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex-shrink: 0; }
+  .meta { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; min-width: 0; }
+  .meta.a { border-top: 2px solid var(--accent); }
+  .meta.b { border-top: 2px solid var(--envb); }
+  .meta .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .meta .lbl { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .meta.a .lbl { color: var(--accent); } .meta.b .lbl { color: var(--envb); }
+  .meta .stats { display: flex; gap: 12px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .meta .url { font-family: var(--mono); font-size: 11px; color: var(--faint); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta .fail { font-family: var(--mono); font-size: 11px; color: var(--removed); margin-top: 6px; }
+
+  #summaryRow { padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; flex-shrink: 0; }
+  .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .filt { cursor: pointer; font-size: 12px; display: inline-flex; gap: 7px; align-items: center; color: var(--muted); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-family: var(--sans); }
+  .filt .dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .filt .cnt { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .verdict { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .verdict.same { color: var(--added); }
+
+  #gridWrap { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); background: var(--panel); }
+  .colheads { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: 1fr 30px 1fr; background: var(--panel2); border-bottom: 1px solid var(--border); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .colheads > div:first-child { padding: 6px 14px; color: var(--accent); }
+  .colheads > div:nth-child(2) { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .colheads > div:last-child { padding: 6px 14px; color: var(--envb); }
+
+  /* ---------- diff rows ---------- */
+  .row { display: grid; grid-template-columns: 1fr 30px 1fr; font-family: var(--mono); font-size: 12.5px; line-height: 22px; border-bottom: 1px solid var(--border-soft); }
+  .row:hover { filter: brightness(1.18); }
+  .row.container { cursor: pointer; }
+  .cell { padding: 1px 10px; display: flex; align-items: baseline; gap: 6px; min-width: 0; flex-wrap: wrap; }
+  .spine { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .caret { color: var(--faint); width: 10px; display: inline-block; flex-shrink: 0; transition: transform 0.12s; }
+  .row.open .caret { transform: rotate(90deg); }
+  .caret.ph { visibility: hidden; }
+  .k { color: var(--muted); } .k .colon { color: var(--faint); }
+  .ghost { color: var(--faint); opacity: 0.4; }
+  .v-str { color: #8FD4A8; } .v-num { color: #79B8FF; } .v-bool { color: #D2A8FF; } .v-null { color: var(--muted); } .v-cont { color: var(--muted); }
+  .v { word-break: break-word; }
+  .v.dim { color: var(--faint) !important; opacity: 0.75; }
+  .v.strike { text-decoration: line-through; text-decoration-color: var(--removed); }
+  .typetag { font-size: 10px; color: var(--structural); }
+
+  .st-added    .cell.right { background: rgba(70,201,124,.09); }
+  .st-removed  .cell.left  { background: rgba(240,98,93,.09); }
+  .st-modified.leaf .cell  { background: rgba(227,179,65,.08); }
+  .st-type_changed .cell   { background: rgba(177,140,255,.10); }
+  .st-added    .spine { color: var(--added); background: rgba(70,201,124,.06); }
+  .st-removed  .spine { color: var(--removed); background: rgba(240,98,93,.06); }
+  .st-modified .spine { color: var(--modified); background: rgba(227,179,65,.06); }
+  .st-type_changed .spine { color: var(--structural); background: rgba(177,140,255,.06); }
+  .st-added    .k { color: var(--added); }
+  .st-removed  .k { color: var(--removed); }
+  .st-modified .k { color: var(--modified); }
+  .st-type_changed .k { color: var(--structural); }
+  .st-unchanged .spine .moved { color: var(--faint); font-weight: 400; }
+
+  .chips { display: inline-flex; gap: 4px; margin-left: 6px; }
+  .chip { font-size: 10px; font-family: var(--mono); border-radius: 4px; padding: 0 5px; line-height: 15px; }
+  .chip.a { color: var(--added); background: rgba(70,201,124,.10); border: 1px solid rgba(70,201,124,.20); }
+  .chip.r { color: var(--removed); background: rgba(240,98,93,.10); border: 1px solid rgba(240,98,93,.20); }
+  .chip.m { color: var(--modified); background: rgba(227,179,65,.10); border: 1px solid rgba(227,179,65,.20); }
+  .chip.s { color: var(--structural); background: rgba(177,140,255,.10); border: 1px solid rgba(177,140,255,.20); }
+  .chip.conf { color: var(--modified); background: rgba(227,179,65,.08); border: 1px solid rgba(227,179,65,.20); }
+
+  .badge { font-size: 10px; font-family: var(--mono); cursor: pointer; border-radius: 4px; padding: 1px 6px; line-height: 15px; margin-left: 6px; border: 1px solid; background: transparent; }
+  .badge.hi  { color: var(--accent); border-color: rgba(76,194,255,.23); background: rgba(76,194,255,.08); }
+  .badge.lo  { color: var(--modified); border-color: rgba(227,179,65,.23); background: rgba(227,179,65,.08); }
+  .menuwrap { position: relative; display: inline-block; }
+  .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; background: #181F29; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,.5); padding: 4px; min-width: 210px; display: flex; flex-direction: column; }
+  .menu .mtitle { font-size: 10px; color: var(--faint); padding: 4px 8px; font-family: var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+  .menu button { text-align: left; font-size: 12px; font-family: var(--mono); cursor: pointer; color: var(--text); background: transparent; border: none; border-radius: 5px; padding: 5px 8px; }
+  .menu button:hover { background: rgba(255,255,255,.05); }
+  .menu button.cur { color: var(--accent); background: rgba(76,194,255,.08); }
+
+  .moreRow { font-family: var(--sans); font-size: 11.5px; color: var(--faint); padding: 4px 14px; cursor: pointer; border-bottom: 1px solid var(--border-soft); }
+  .moreRow:hover { color: var(--text); }
+  .filternote { padding: 14px; font-size: 11.5px; color: var(--faint); }
+  .nonjson { padding: 24px; font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .nonjson .bad { color: var(--removed); } .nonjson .good { color: var(--added); }
+
+  /* ---------- modal ---------- */
+  #modalBack { position: fixed; inset: 0; background: rgba(5,8,12,.7); z-index: 100; display: none; align-items: center; justify-content: center; padding: 24px; }
+  #modalBack.show { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; width: min(640px, 100%); display: flex; flex-direction: column; gap: 12px; }
+  .modal h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .modal textarea { height: 260px; resize: vertical; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="wordmark">PARA<b>&#8214;</b>AX</span>
+  <span class="tagline">semantic diff for API responses across environments &middot; proxied, no CORS</span>
+  <span id="demoBadge">demo mode &mdash; responses are simulated</span>
+  <span id="proxyBadge"></span>
+</header>
+
+<div class="layout">
+  <aside>
+    <div>
+      <div class="step">1 &middot; Collection</div>
+      <div class="btnrow">
+        <button class="btn" id="btnUpload">Upload .json</button>
+        <button class="btn" id="btnPaste">Paste</button>
+        <button class="btn" id="btnDemo">Load demo</button>
+      </div>
+      <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+      <div class="err" id="colErr" style="display:none"></div>
+      <div class="colinfo" id="colInfo" style="display:none"></div>
+    </div>
+
+    <div id="endpointBlock">
+      <div class="step">2 &middot; Pick one endpoint</div>
+      <div id="endpointList"></div>
+    </div>
+
+    <div id="varBlock" style="display:none">
+      <div class="step">3 &middot; Variables <span style="text-transform:none;letter-spacing:0">(auto-filled from collection)</span></div>
+      <div id="varList"></div>
+      <div class="hint" id="varHint" style="display:none"></div>
+    </div>
+
+    <div class="envcol">
+      <div class="step" style="margin-bottom:0">4 &middot; Environments</div>
+      <label class="field"><span>Base URL &mdash; Environment A</span>
+        <input type="text" id="envA" placeholder="https://api.staging.example.com" spellcheck="false">
+      </label>
+      <label class="field"><span>Base URL &mdash; Environment B</span>
+        <input type="text" id="envB" placeholder="https://api.example.com" spellcheck="false">
+      </label>
+      <label class="field"><span>Authorization header (optional)</span>
+        <span class="authwrap">
+          <input type="password" id="auth" placeholder="Bearer eyJhbGci&hellip;" spellcheck="false" autocomplete="off">
+          <button class="eye" id="eyeBtn" title="Reveal token">&#128065;</button>
+        </span>
+      </label>
+      <button class="btn primary" id="runBtn" disabled>Run &amp; compare</button>
+      <div class="hint">The same method, headers, and body are sent to both environments in parallel through the local proxy. Only the base URL differs.</div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div class="center" id="emptyState">
+      <div class="bigsym">{ } &#8214; { }</div>
+      <div class="introtext">
+        Import a Postman collection, pick an endpoint, set two base URLs, and run.
+        Both responses land side-by-side with a semantic diff &mdash; reordered keys and arrays are matched, not flagged.
+      </div>
+      <button class="btn primary" id="btnDemo2">Try it with the demo collection</button>
+    </div>
+
+    <div class="center" id="runningState" style="display:none">
+      <div style="font-family:var(--mono); font-size:13px; color:var(--accent)">&#8644; executing against both environments&hellip;</div>
+      <div style="font-size:11.5px; color:var(--faint)">identical request &middot; two base URLs &middot; comparison starts the moment both return</div>
+    </div>
+
+    <div id="resultsState" style="display:none; flex:1; min-height:0; flex-direction:column;">
+      <div id="metaRow"></div>
+      <div id="summaryRow"></div>
+      <div id="gridWrap"></div>
+    </div>
+  </main>
+</div>
+
+<div id="modalBack">
+  <div class="modal">
+    <h3>Paste Postman collection JSON</h3>
+    <textarea id="pasteArea" spellcheck="false" placeholder='{"info": {...}, "item": [...]}'></textarea>
+    <div class="err" id="pasteErr" style="display:none"></div>
+    <div class="actions">
+      <button class="btn" id="pasteCancel">Cancel</button>
+      <button class="btn primary" id="pasteLoad">Import collection</button>
+    </div>
+  </div>
+</div>
+
+<script>
+
+
+/* ============================================================
+   PARALLAX — Semantic API Response Comparator
+   - Postman v2.x import → pick one endpoint
+   - Execute against Env A + Env B
+   - Semantic, identity-aware JSON diff with aligned UI
+   ============================================================ */
+
+/* ----------------------- utilities ----------------------- */
+
+const typeOf = (v) => {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  return typeof v; // object, string, number, boolean, undefined
+};
+const isObj = (v) => typeOf(v) === "object";
+const isPrimitive = (v) => !isObj(v) && !Array.isArray(v);
+
+function deepEqual(a, b) {
+  if (a === b) return true;
+  const ta = typeOf(a), tb = typeOf(b);
+  if (ta !== tb) return false;
+  if (ta === "array") {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+    return true;
+  }
+  if (ta === "object") {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (const k of ka) if (!(k in b) || !deepEqual(a[k], b[k])) return false;
+    return true;
+  }
+  return false;
+}
+
+/* semantic deep-equal ignoring array order (used for "reordered = unchanged") is
+   achieved implicitly by identity matching in diffArrays */
+
+function flattenLeaves(v, prefix, out) {
+  const t = typeOf(v);
+  if (t === "object") {
+    const keys = Object.keys(v);
+    if (!keys.length) out[prefix + "{}"] = "{}";
+    for (const k of keys) flattenLeaves(v[k], prefix + "." + k, out);
+  } else if (t === "array") {
+    if (!v.length) out[prefix + "[]"] = "[]";
+    v.forEach((x, i) => flattenLeaves(x, prefix + "[" + i + "]", out));
+  } else {
+    out[prefix] = JSON.stringify(v);
+  }
+  return out;
+}
+
+function similarityScore(a, b) {
+  const fa = flattenLeaves(a, "", {});
+  const fb = flattenLeaves(b, "", {});
+  const ka = Object.keys(fa), kb = Object.keys(fb);
+  if (!ka.length && !kb.length) return 1;
+  let match = 0;
+  for (const k of ka) if (fb[k] === fa[k]) match++;
+  return (2 * match) / (ka.length + kb.length);
+}
+
+/* ------------------- identity inference ------------------- */
+
+const KEY_NAME_BONUS = {
+  id: 40, _id: 40, uuid: 38, guid: 38, key: 30, code: 28, sku: 28,
+  slug: 26, email: 24, username: 24, handle: 22, name: 20, title: 16, label: 14,
+};
+
+function candidateIdentityKeys(arrA, arrB) {
+  const objsA = arrA.filter(isObj), objsB = arrB.filter(isObj);
+  const all = [...objsA, ...objsB];
+  if (!all.length) return [];
+  const keyCounts = {};
+  for (const o of all) for (const k of Object.keys(o)) keyCounts[k] = (keyCounts[k] || 0) + 1;
+
+  const scored = [];
+  for (const k of Object.keys(keyCounts)) {
+    const presence = keyCounts[k] / all.length;
+    if (presence < 0.6) continue;
+    // primitive values only
+    const vals = all.filter((o) => k in o).map((o) => o[k]);
+    if (!vals.every(isPrimitive)) continue;
+
+    const uniq = (arr) => {
+      const vs = arr.filter((o) => k in o).map((o) => JSON.stringify(o[k]));
+      return vs.length ? new Set(vs).size / vs.length : 0;
+    };
+    const uniqA = objsA.length ? uniq(objsA) : 1;
+    const uniqB = objsB.length ? uniq(objsB) : 1;
+    const uniqueness = Math.min(uniqA, uniqB);
+    if (uniqueness < 0.7) continue;
+
+    // consistency: how many A values reappear in B (helps pick stable keys)
+    const setB = new Set(objsB.filter((o) => k in o).map((o) => JSON.stringify(o[k])));
+    const overlap = objsA.length
+      ? objsA.filter((o) => k in o && setB.has(JSON.stringify(o[k]))).length / objsA.length
+      : 0;
+
+    const nameBonus = KEY_NAME_BONUS[k.toLowerCase()] || (/(^|_)id$/i.test(k) ? 34 : 0);
+    const score =
+      uniqueness * 40 + presence * 15 + overlap * 25 + nameBonus;
+    scored.push({
+      key: k,
+      score,
+      confidence: Math.round(Math.min(0.99, uniqueness * 0.55 + presence * 0.2 + overlap * 0.25) * 100),
+    });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
+}
+
+/* ----------------------- diff engine ----------------------
+   Produces one aligned tree. Node shape:
+   { id, key, kind, status, left, right, children, agg, match }
+   status: unchanged | added | removed | modified | type_changed
+   agg: {added, removed, modified, structural}
+----------------------------------------------------------- */
+
+const emptyAgg = () => ({ added: 0, removed: 0, modified: 0, structural: 0 });
+const addAgg = (a, b) => {
+  a.added += b.added; a.removed += b.removed;
+  a.modified += b.modified; a.structural += b.structural;
+};
+
+function markAllNode(key, value, status, path) {
+  const t = typeOf(value);
+  const agg = emptyAgg();
+  let children = [];
+  if (t === "object") {
+    children = Object.keys(value).map((k) =>
+      markAllNode(k, value[k], status, path + "." + k)
+    );
+    children.forEach((c) => addAgg(agg, c.agg));
+  } else if (t === "array") {
+    children = value.map((v, i) =>
+      markAllNode("[" + i + "]", v, status, path + "[" + i + "]")
+    );
+    children.forEach((c) => addAgg(agg, c.agg));
+  } else {
+    if (status === "added") agg.added = 1;
+    if (status === "removed") agg.removed = 1;
+  }
+  if (t === "object" || t === "array") {
+    // count the container itself once too, so empty containers register
+    if (status === "added") agg.added += children.length ? 0 : 1;
+    if (status === "removed") agg.removed += children.length ? 0 : 1;
+  }
+  return {
+    id: path, key, kind: t === "object" || t === "array" ? t : "value",
+    status,
+    left: status === "removed" ? value : undefined,
+    right: status === "added" ? value : undefined,
+    children, agg,
+  };
+}
+
+function diffValues(key, a, b, path, opts) {
+  const ta = typeOf(a), tb = typeOf(b);
+
+  if (ta === "undefined" && tb !== "undefined") return markAllNode(key, b, "added", path);
+  if (tb === "undefined" && ta !== "undefined") return markAllNode(key, a, "removed", path);
+
+  if (ta !== tb) {
+    const agg = emptyAgg(); agg.structural = 1;
+    return { id: path, key, kind: "value", status: "type_changed", left: a, right: b, children: [], agg };
+  }
+
+  if (ta === "object") return diffObjects(key, a, b, path, opts);
+  if (ta === "array") return diffArrays(key, a, b, path, opts);
+
+  const same = a === b;
+  const agg = emptyAgg();
+  if (!same) agg.modified = 1;
+  return { id: path, key, kind: "value", status: same ? "unchanged" : "modified", left: a, right: b, children: [], agg };
+}
+
+function diffObjects(key, a, b, path, opts) {
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  const agg = emptyAgg();
+  const children = keys.map((k) => {
+    const c = diffValues(k, a[k], b[k], path + "." + k, opts);
+    addAgg(agg, c.agg);
+    return c;
+  });
+  const changed = agg.added + agg.removed + agg.modified + agg.structural > 0;
+  return { id: path, key, kind: "object", status: changed ? "modified" : "unchanged", children, agg, left: a, right: b };
+}
+
+function diffArrays(key, a, b, path, opts) {
+  const agg = emptyAgg();
+  const children = [];
+  const hasObjects = a.some(isObj) || b.some(isObj);
+
+  let match = null;
+
+  if (hasObjects) {
+    const candidates = candidateIdentityKeys(a, b);
+    const override = opts.overrides[path]; // key name or "__position__" or "__similarity__"
+    let idKey = null, confidence = 0, method = "similarity";
+
+    if (override && override !== "__auto__") {
+      if (override === "__position__") { method = "position"; }
+      else if (override === "__similarity__") { method = "similarity"; }
+      else { idKey = override; method = "key"; confidence = 100; }
+    } else if (candidates.length) {
+      idKey = candidates[0].key;
+      confidence = candidates[0].confidence;
+      method = "key";
+    }
+
+    match = { method, key: idKey, confidence, candidates, manual: !!(override && override !== "__auto__") };
+
+    if (method === "position") {
+      positionDiff(a, b, path, children, agg, opts);
+    } else if (idKey) {
+      identityDiff(a, b, idKey, path, children, agg, opts);
+    } else {
+      similarityDiff(a, b, path, children, agg, opts);
+      match.confidence = match.confidence || 45;
+    }
+  } else {
+    // arrays of primitives: multiset match (order-insensitive)
+    match = { method: "value", key: null, confidence: 100, candidates: [] };
+    primitiveArrayDiff(a, b, path, children, agg);
+  }
+
+  const changed = agg.added + agg.removed + agg.modified + agg.structural > 0;
+  return { id: path, key, kind: "array", status: changed ? "modified" : "unchanged", children, agg, left: a, right: b, match };
+}
+
+function itemLabel(idKey, v, idxA, idxB) {
+  if (idKey && isObj(v) && idKey in v) return idKey + ": " + JSON.stringify(v[idKey]);
+  if (idxA !== null && idxB !== null && idxA !== idxB) return "[" + idxA + "→" + idxB + "]";
+  return "[" + (idxA !== null ? idxA : idxB) + "]";
+}
+
+function identityDiff(a, b, idKey, path, children, agg, opts) {
+  const keyOf = (o) => (isObj(o) && idKey in o ? JSON.stringify(o[idKey]) : null);
+  const bMap = new Map();
+  b.forEach((o, i) => { const k = keyOf(o); if (k !== null && !bMap.has(k)) bMap.set(k, i); });
+  const usedB = new Set();
+  const leftoverA = [];
+
+  a.forEach((av, ai) => {
+    const k = keyOf(av);
+    if (k !== null && bMap.has(k) && !usedB.has(bMap.get(k))) {
+      const bi = bMap.get(k);
+      usedB.add(bi);
+      const c = diffValues(itemLabel(idKey, av, ai, bi), av, b[bi], path + "[" + k + "]", opts);
+      c.moved = ai !== bi;
+      addAgg(agg, c.agg);
+      children.push(c);
+    } else {
+      leftoverA.push([ai, av]);
+    }
+  });
+  const leftoverB = b.map((v, i) => [i, v]).filter(([i]) => !usedB.has(i));
+
+  // try similarity on leftovers (objects missing the key, or key changed)
+  matchLeftovers(leftoverA, leftoverB, idKey, path, children, agg, opts);
+}
+
+function similarityDiff(a, b, path, children, agg, opts) {
+  matchLeftovers(a.map((v, i) => [i, v]), b.map((v, i) => [i, v]), null, path, children, agg, opts, true);
+}
+
+function matchLeftovers(la, lb, idKey, path, children, agg, opts, markLowConf) {
+  if (la.length && lb.length) {
+    const pairs = [];
+    for (const [ai, av] of la) for (const [bi, bv] of lb) {
+      if (isObj(av) && isObj(bv)) pairs.push([similarityScore(av, bv), ai, bi]);
+      else if (isPrimitive(av) && isPrimitive(bv) && av === bv) pairs.push([1, ai, bi]);
+    }
+    pairs.sort((x, y) => y[0] - x[0]);
+    const doneA = new Set(), doneB = new Set();
+    for (const [score, ai, bi] of pairs) {
+      if (score < 0.4 || doneA.has(ai) || doneB.has(bi)) continue;
+      doneA.add(ai); doneB.add(bi);
+      const av = la.find(([i]) => i === ai)[1];
+      const bv = lb.find(([i]) => i === bi)[1];
+      const c = diffValues(itemLabel(idKey, av, ai, bi), av, bv, path + "[~" + ai + "]", opts);
+      c.matchScore = Math.round(score * 100);
+      if (markLowConf || score < 0.999) c.lowConfidence = score < 0.85;
+      addAgg(agg, c.agg);
+      children.push(c);
+    }
+    la = la.filter(([i]) => !doneA.has(i));
+    lb = lb.filter(([i]) => !doneB.has(i));
+  }
+  for (const [ai, av] of la) {
+    const c = markAllNode(itemLabel(idKey, av, ai, null), av, "removed", path + "[-" + ai + "]");
+    addAgg(agg, c.agg);
+    children.push(c);
+  }
+  for (const [bi, bv] of lb) {
+    const c = markAllNode(itemLabel(idKey, bv, null, bi), bv, "added", path + "[+" + bi + "]");
+    addAgg(agg, c.agg);
+    children.push(c);
+  }
+}
+
+function positionDiff(a, b, path, children, agg, opts) {
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const c = diffValues("[" + i + "]", a[i], b[i], path + "[" + i + "]", opts);
+    addAgg(agg, c.agg);
+    children.push(c);
+  }
+}
+
+function primitiveArrayDiff(a, b, path, children, agg) {
+  const bLeft = [...b];
+  const removed = [];
+  a.forEach((av, ai) => {
+    const bi = bLeft.findIndex((bv) => deepEqual(av, bv));
+    if (bi >= 0) {
+      bLeft.splice(bi, 1);
+      children.push({ id: path + "[" + ai + "]", key: "[" + ai + "]", kind: "value", status: "unchanged", left: av, right: av, children: [], agg: emptyAgg() });
+    } else removed.push([ai, av]);
+  });
+  removed.forEach(([ai, av]) => {
+    const g = emptyAgg(); g.removed = 1; addAgg(agg, g);
+    children.push({ id: path + "[-" + ai + "]", key: "[" + ai + "]", kind: "value", status: "removed", left: av, children: [], agg: g });
+  });
+  bLeft.forEach((bv, i) => {
+    const g = emptyAgg(); g.added = 1; addAgg(agg, g);
+    children.push({ id: path + "[+" + i + "]", key: "[+]", kind: "value", status: "added", right: bv, children: [], agg: g });
+  });
+}
+
+function computeDiff(a, b, overrides) {
+  return diffValues("$", a, b, "$", { overrides });
+}
+
+/* ------------------- Postman collection ------------------- */
+
+function extractPath(url) {
+  // url can be string or object per Postman v2.x
+  if (!url) return { path: "/", query: "" };
+  if (typeof url === "string") return splitRaw(url);
+  if (url.raw) {
+    const r = splitRaw(url.raw);
+    if (url.query && url.query.length && !r.query) {
+      r.query = "?" + url.query.filter((q) => !q.disabled).map((q) => `${q.key}=${q.value ?? ""}`).join("&");
+    }
+    return r;
+  }
+  const p = "/" + (url.path || []).join("/");
+  const q = url.query && url.query.length
+    ? "?" + url.query.filter((x) => !x.disabled).map((x) => `${x.key}=${x.value ?? ""}`).join("&")
+    : "";
+  return { path: p, query: q };
+}
+
+function splitRaw(raw) {
+  let s = raw.trim();
+  s = s.replace(/^\{\{[^}]+\}\}/, ""); // {{baseUrl}}/users → /users
+  s = s.replace(/^https?:\/\/[^/]+/i, "");
+  if (!s.startsWith("/")) s = "/" + s;
+  const qi = s.indexOf("?");
+  if (qi >= 0) return { path: s.slice(0, qi), query: s.slice(qi) };
+  return { path: s, query: "" };
+}
+
+function parseCollection(json) {
+  if (!json || !json.item) throw new Error("Not a Postman v2.x collection (missing `item`).");
+  const name = json.info?.name || "Untitled collection";
+  const endpoints = [];
+  const vars = {};
+  for (const v of json.variable || []) {
+    if (v && v.key && v.disabled !== true) vars[v.key] = v.value != null ? String(v.value) : "";
+  }
+  const walk = (items, folders) => {
+    for (const it of items || []) {
+      for (const v of it.variable || []) {
+        if (v && v.key && v.disabled !== true && !(v.key in vars)) vars[v.key] = v.value != null ? String(v.value) : "";
+      }
+      if (it.item) walk(it.item, [...folders, it.name || "folder"]);
+      else if (it.request) {
+        const req = it.request;
+        const { path, query } = extractPath(req.url);
+        endpoints.push({
+          id: endpoints.length,
+          name: it.name || path,
+          method: (req.method || "GET").toUpperCase(),
+          path, query,
+          headers: (req.header || []).filter((h) => !h.disabled).map((h) => ({ key: h.key, value: h.value })),
+          body: req.body?.mode === "raw" ? req.body.raw : null,
+          folder: folders.join(" / "),
+        });
+      }
+    }
+  };
+  walk(json.item, []);
+  if (!endpoints.length) throw new Error("Collection contains no requests.");
+  return { name, endpoints, vars };
+}
+
+/* ----------------------- demo fixtures ----------------------- */
+
+const DEMO_COLLECTION = {
+  info: { name: "Orders API — demo" },
+  item: [
+    {
+      name: "Catalog",
+      item: [
+        { name: "List products", request: { method: "GET", url: { raw: "{{baseUrl}}/v2/products?limit=20" } } },
+        { name: "Get product", request: { method: "GET", url: { raw: "{{baseUrl}}/v2/products/prd_284" } } },
+      ],
+    },
+    {
+      name: "Orders",
+      item: [
+        { name: "Get order detail", request: { method: "GET", url: { raw: "{{baseUrl}}/v2/orders/ord_9War31" } } },
+        { name: "Create order", request: { method: "POST", url: { raw: "{{baseUrl}}/v2/orders" }, body: { mode: "raw", raw: '{"sku":"TSHIRT-M","qty":2}' } } },
+      ],
+    },
+    { name: "Health check", request: { method: "GET", url: { raw: "{{baseUrl}}/healthz" } } },
+  ],
+};
+
+const demoOrderA = {
+  order_id: "ord_9War31",
+  status: "processing",
+  currency: "USD",
+  created_at: "2026-07-28T09:14:03Z",
+  customer: { id: "cus_11", name: "Priya Sharma", email: "priya@example.com", tier: "gold" },
+  totals: { subtotal: 138.0, tax: 12.42, shipping: 5.0, grand_total: 155.42 },
+  items: [
+    { sku: "TSHIRT-M", name: "Logo tee (M)", qty: 2, unit_price: 24.0, tags: ["apparel", "summer"] },
+    { sku: "MUG-01", name: "Ceramic mug", qty: 1, unit_price: 15.0, tags: ["kitchen"] },
+    { sku: "POSTER-XL", name: "Poster XL", qty: 1, unit_price: 75.0, tags: ["print"] },
+  ],
+  shipping_address: { line1: "14 MG Road", city: "Bengaluru", zip: "560001", country: "IN" },
+  flags: ["gift_wrap"],
+  eta_days: 4,
+};
+
+const demoOrderB = {
+  currency: "USD",
+  status: "shipped",
+  order_id: "ord_9War31",
+  created_at: "2026-07-28T09:14:03Z",
+  customer: { email: "priya@example.com", id: "cus_11", name: "Priya Sharma", tier: "platinum", phone: "+91-98450-00000" },
+  totals: { subtotal: 138.0, tax: 12.42, shipping: 0.0, grand_total: 150.42, discount: 5.0 },
+  items: [
+    { sku: "POSTER-XL", name: "Poster XL", qty: 1, unit_price: 75.0, tags: ["print", "limited"] },
+    { sku: "TSHIRT-M", name: "Logo tee (M)", qty: 3, unit_price: 24.0, tags: ["apparel", "summer"] },
+    { sku: "STICKER-PK", name: "Sticker pack", qty: 1, unit_price: 6.0, tags: ["print"] },
+  ],
+  shipping_address: { line1: "14 MG Road", city: "Bengaluru", zip: "560001", country: "IN" },
+  tracking: { carrier: "BlueDart", number: "BD123456789IN" },
+  flags: ["gift_wrap", "expedited"],
+  eta_days: "2",
+};
+
+const demoProductsA = {
+  page: 1, total: 3,
+  products: [
+    { id: "prd_101", title: "Desk lamp", price: 39.0, in_stock: true, specs: { watts: 9, color: "black" } },
+    { id: "prd_102", title: "Notebook", price: 8.5, in_stock: true, specs: { pages: 180 } },
+    { id: "prd_103", title: "Backpack", price: 64.0, in_stock: false, specs: { liters: 22 } },
+  ],
+};
+const demoProductsB = {
+  total: 3, page: 1,
+  products: [
+    { id: "prd_103", title: "Backpack", price: 59.0, in_stock: true, specs: { liters: 22, warranty_years: 2 } },
+    { id: "prd_101", title: "Desk lamp", price: 39.0, in_stock: true, specs: { watts: 9, color: "black" } },
+    { id: "prd_104", title: "Water bottle", price: 18.0, in_stock: true, specs: { ml: 750 } },
+  ],
+};
+
+const demoNoKeyA = { product: "prd_284", reviews: [
+  { rating: 5, text: "Great product, sturdy build.", verified: true },
+  { rating: 5, text: "Okay but shipping was slow.", verified: false },
+] };
+const demoNoKeyB = { product: "prd_284", reviews: [
+  { rating: 5, text: "Okay but shipping was slower than expected.", verified: false },
+  { rating: 5, text: "Great product, sturdy build.", verified: true },
+  { rating: 4, text: "Solid value for money.", verified: true },
+] };
+
+const DEMO_RESPONSES = {
+  "/v2/orders/ord_9War31": { a: demoOrderA, b: demoOrderB },
+  "/v2/products": { a: demoProductsA, b: demoProductsB },
+  "/v2/products/prd_284": { a: demoNoKeyA, b: demoNoKeyB },
+  "/v2/orders": { a: { created: true, order_id: "ord_new1", eta_days: 4 }, b: { created: true, order_id: "ord_new1", eta_days: 4 } },
+  "/healthz": { a: { ok: true, version: "4.11.2" }, b: { ok: true, version: "4.12.0" } },
+};
+
+
+/* ============================================================
+   UI (vanilla JS)
+   ============================================================ */
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const aggTotal = (a) => a.added + a.removed + a.modified + a.structural;
+
+const S = {
+  collection: null, isDemo: false, selectedId: null,
+  running: false, results: null, diff: null,
+  filter: "all", overrides: {}, userToggles: {},
+  defaultExpanded: new Set(), nodeMap: new Map(),
+  openMenu: null, showAll: new Set(), proxyOk: false,
+  varValues: {},
+};
+
+/* ---------------- collection variables ---------------- */
+
+const BASEURL_KEY = /^(base_?url|baseurl|host|hostname|domain|server|origin|url)$/i;
+
+function dynamicVar(k) {
+  if (k === "$guid" || k === "$randomUUID") return (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+  if (k === "$timestamp") return String(Math.floor(Date.now() / 1000));
+  if (k === "$isoTimestamp") return new Date().toISOString();
+  if (k === "$randomInt") return String(Math.floor(Math.random() * 1000));
+  return null;
+}
+
+function resolveVar(key, orig, encoded) {
+  const k = key.trim();
+  if (k.startsWith("$")) {
+    const d = dynamicVar(k);
+    return d == null ? orig : (encoded ? encodeURIComponent(d) : d);
+  }
+  const v = S.varValues[k];
+  if (v != null && v !== "") return encoded ? encodeURIComponent(v) : v;
+  return orig; // leave placeholder visible so the problem is diagnosable
+}
+
+function applyVars(s) {
+  if (s == null || s === "") return s;
+  return String(s)
+    .replace(/\{\{([^{}]+)\}\}/g, (m, k) => resolveVar(k, m, false))
+    .replace(/%7B%7B([^%]+?)%7D%7D/gi, (m, k) => resolveVar(k, m, true));
+}
+
+function referencedVars(ep) {
+  const texts = [ep.path, ep.query, ep.body || ""];
+  for (const h of ep.headers) { texts.push(h.key || ""); texts.push(h.value || ""); }
+  const found = [];
+  const seen = new Set();
+  const add = (k) => {
+    k = k.trim();
+    if (!k || k.startsWith("$") || BASEURL_KEY.test(k) || seen.has(k)) return;
+    seen.add(k); found.push(k);
+  };
+  for (const t of texts) {
+    for (const m of String(t).matchAll(/\{\{([^{}]+)\}\}/g)) add(m[1]);
+    for (const m of String(t).matchAll(/%7B%7B([^%]+?)%7D%7D/gi)) add(m[1]);
+  }
+  return found;
+}
+
+function renderVars() {
+  const block = $("varBlock"), list = $("varList"), hint = $("varHint");
+  const ep = selectedEndpoint();
+  const keys = ep ? referencedVars(ep) : [];
+  if (!keys.length) { block.style.display = "none"; return; }
+  block.style.display = "";
+  let html = "", missing = 0;
+  for (const k of keys) {
+    const v = S.varValues[k];
+    const has = v != null && v !== "";
+    if (!has) missing++;
+    html += '<div class="varrow"><span class="vk" title="' + esc(k) + '">' + esc(k) + "</span>"
+      + '<input type="text" spellcheck="false" data-var="' + esc(k) + '" value="' + esc(has ? v : "")
+      + '" placeholder="' + (has ? "" : "no value in collection") + '"' + (has ? "" : ' class="warn"') + "></div>";
+  }
+  list.innerHTML = html;
+  if (missing) {
+    hint.style.display = "";
+    hint.innerHTML = '<span class="varhint-warn">' + missing + " variable" + (missing > 1 ? "s have" : " has")
+      + " no value</span> &mdash; fill them in, or upload a Postman environment export (same Upload button) to auto-fill. Unresolved placeholders are sent as-is.";
+  } else {
+    hint.style.display = "";
+    hint.textContent = "Values were imported from the collection. Edit any of them before running.";
+  }
+}
+
+$("varList").addEventListener("input", (e) => {
+  const inp = e.target.closest("[data-var]");
+  if (!inp) return;
+  S.varValues[inp.dataset.var] = inp.value;
+  const has = inp.value !== "";
+  inp.classList.toggle("warn", !has);
+});
+
+/* ---------------- proxy health ---------------- */
+(async () => {
+  const badge = $("proxyBadge");
+  try {
+    const r = await fetch("/healthz", { cache: "no-store" });
+    S.proxyOk = r.ok;
+  } catch { S.proxyOk = false; }
+  badge.className = S.proxyOk ? "on" : "off";
+  badge.textContent = S.proxyOk ? "proxy connected" : "proxy offline — serve via server.py for real requests";
+})();
+
+/* ---------------- collection ---------------- */
+
+function importJson(json, demo) {
+  // A Postman *environment* export has a `values` array and no `item` tree.
+  if (json && Array.isArray(json.values) && !json.item) {
+    if (!S.collection) {
+      throw new Error("This is a Postman environment file. Load the collection first, then upload this to fill variable values.");
+    }
+    let n = 0;
+    for (const v of json.values) {
+      if (v && v.key && v.enabled !== false) { S.varValues[v.key] = v.value != null ? String(v.value) : ""; n++; }
+    }
+    $("colErr").style.display = "none";
+    $("colInfo").innerHTML = "<b>" + esc(S.collection.name) + "</b> &middot; " + S.collection.endpoints.length
+      + " requests<br><span style='color:var(--added)'>&#10003;</span> environment \u201C" + esc(json.name || "unnamed") + "\u201D imported (" + n + " variables)";
+    hideModal();
+    renderVars();
+    return;
+  }
+  loadCollectionJson(json, demo);
+}
+
+function loadCollectionJson(json, demo) {
+  try {
+    const parsed = parseCollection(json);
+    S.collection = parsed;
+    S.isDemo = !!demo;
+    S.selectedId = parsed.endpoints[0].id;
+    S.results = null; S.diff = null;
+    S.varValues = Object.assign({}, parsed.vars);
+    $("colErr").style.display = "none";
+    $("demoBadge").style.display = demo ? "" : "none";
+    $("proxyBadge").style.display = demo ? "none" : "";
+    if (demo) { $("envA").value = "https://api.staging.acme.dev"; $("envB").value = "https://api.prod.acme.dev"; }
+    hideModal();
+    renderSidebar();
+    renderVars();
+    showState("empty");
+    updateRunBtn();
+  } catch (e) {
+    $("colErr").textContent = e.message;
+    $("colErr").style.display = "";
+  }
+}
+
+function renderSidebar() {
+  const c = S.collection;
+  $("colInfo").style.display = "";
+  $("colInfo").innerHTML = "<b>" + esc(c.name) + "</b> &middot; " + c.endpoints.length + " requests";
+  $("endpointBlock").style.display = "flex";
+
+  const groups = new Map();
+  for (const e of c.endpoints) {
+    const f = e.folder || "";
+    if (!groups.has(f)) groups.set(f, []);
+    groups.get(f).push(e);
+  }
+  let html = "";
+  for (const [folder, eps] of groups) {
+    if (folder) html += '<div class="folder">&#9656; ' + esc(folder) + "</div>";
+    for (const e of eps) {
+      html += '<button class="ep' + (S.selectedId === e.id ? " active" : "") + '" data-ep="' + e.id + '">'
+        + '<span class="m" style="color:' + (METHOD_COLORS_JS[e.method] || "var(--muted)") + '">' + esc(e.method) + "</span>"
+        + '<span><span class="n">' + esc(e.name) + '</span><span class="p">' + esc(e.path + e.query) + "</span></span>"
+        + "</button>";
+    }
+  }
+  $("endpointList").innerHTML = html;
+}
+
+const METHOD_COLORS_JS = { GET: "#46C97C", POST: "#E3B341", PUT: "#4CC2FF", PATCH: "#B18CFF", DELETE: "#F0625D", HEAD: "#8B96A8", OPTIONS: "#8B96A8" };
+
+$("endpointList").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-ep]");
+  if (!btn) return;
+  S.selectedId = Number(btn.dataset.ep);
+  renderSidebar();
+  renderVars();
+  updateRunBtn();
+});
+
+function selectedEndpoint() {
+  return S.collection ? S.collection.endpoints.find((e) => e.id === S.selectedId) : null;
+}
+
+function updateRunBtn() {
+  const ep = selectedEndpoint();
+  const ok = ep && $("envA").value.trim() && $("envB").value.trim() && !S.running;
+  const btn = $("runBtn");
+  btn.disabled = !ok;
+  btn.textContent = S.running ? "Running both requests…" : ep ? "Run & compare  " + ep.method + " " + ep.path : "Run & compare";
+}
+["envA", "envB"].forEach((id) => $(id).addEventListener("input", updateRunBtn));
+
+/* ---------------- import wiring ---------------- */
+$("btnUpload").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try { importJson(JSON.parse(r.result), false); }
+    catch (err) { $("colErr").textContent = err.message.includes("environment") ? err.message : "Couldn't parse file: " + err.message; $("colErr").style.display = ""; }
+  };
+  r.readAsText(f);
+  e.target.value = "";
+});
+$("btnDemo").addEventListener("click", () => loadCollectionJson(DEMO_COLLECTION, true));
+$("btnDemo2").addEventListener("click", () => loadCollectionJson(DEMO_COLLECTION, true));
+
+$("btnPaste").addEventListener("click", () => { $("pasteErr").style.display = "none"; $("modalBack").classList.add("show"); });
+$("pasteCancel").addEventListener("click", hideModal);
+$("modalBack").addEventListener("click", (e) => { if (e.target === $("modalBack")) hideModal(); });
+$("pasteLoad").addEventListener("click", () => {
+  try { importJson(JSON.parse($("pasteArea").value), false); }
+  catch (e) { $("pasteErr").textContent = e.message; $("pasteErr").style.display = ""; }
+});
+function hideModal() { $("modalBack").classList.remove("show"); }
+
+/* ---------------- auth eye toggle ---------------- */
+$("eyeBtn").addEventListener("click", (e) => {
+  e.preventDefault();
+  const inp = $("auth");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  $("eyeBtn").innerHTML = show ? "&#128584;" : "&#128065;";
+  $("eyeBtn").title = show ? "Hide token" : "Reveal token";
+});
+
+/* ---------------- execution ---------------- */
+
+async function execOne(base, ep, side) {
+  const path = applyVars(ep.path), query = applyVars(ep.query);
+  const url = base.replace(/\/+$/, "") + path + query;
+  if (S.isDemo) {
+    const pair = DEMO_RESPONSES[ep.path];
+    const delay = 120 + Math.random() * 500;
+    await new Promise((res) => setTimeout(res, delay));
+    const json = pair ? (side === "a" ? pair.a : pair.b) : { ok: true };
+    const text = JSON.stringify(json);
+    return { url, status: 200, statusText: "OK", time: Math.round(delay), size: new Blob([text]).size, json };
+  }
+  const headers = {};
+  for (const h of ep.headers) if (h.key && h.key.toLowerCase() !== "host") headers[applyVars(h.key)] = applyVars(h.value);
+  const auth = $("auth").value.trim();
+  if (auth) headers["Authorization"] = applyVars(auth);
+  const body = ep.body ? applyVars(ep.body) : null;
+  if (body && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
+  try {
+    const r = await fetch("/proxy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, method: ep.method, headers, body }),
+    });
+    if (!r.ok) return { url, error: "proxy returned HTTP " + r.status };
+    const p = await r.json();
+    if (p.error) return { url, error: p.error, time: p.time };
+    let json = undefined, text;
+    try { json = JSON.parse(p.body); } catch { text = p.body; }
+    return { url, status: p.status, statusText: p.statusText, time: p.time, size: p.size, json, text };
+  } catch (e) {
+    return { url, error: e.message + " — is server.py running? Open this page via http://localhost:8787, not as a file." };
+  }
+}
+
+$("runBtn").addEventListener("click", run);
+async function run() {
+  const ep = selectedEndpoint();
+  const a = $("envA").value.trim(), b = $("envB").value.trim();
+  if (!ep || !a || !b || S.running) return;
+  S.running = true;
+  updateRunBtn();
+  showState("running");
+  const [ra, rb] = await Promise.all([execOne(a, ep, "a"), execOne(b, ep, "b")]);
+  S.running = false;
+  S.results = { a: ra, b: rb, endpoint: ep };
+  S.overrides = {}; S.userToggles = {}; S.filter = "all";
+  S.showAll = new Set(); S.openMenu = null;
+  recomputeDiff();
+  updateRunBtn();
+  showState("results");
+  renderResults();
+}
+
+function showState(which) {
+  $("emptyState").style.display = which === "empty" ? "" : "none";
+  $("runningState").style.display = which === "running" ? "" : "none";
+  $("resultsState").style.display = which === "results" ? "flex" : "none";
+}
+
+/* ---------------- diff state ---------------- */
+
+function recomputeDiff() {
+  const r = S.results;
+  S.diff = r && r.a && r.b && r.a.json !== undefined && r.b.json !== undefined
+    ? computeDiff(r.a.json, r.b.json, S.overrides)
+    : null;
+  S.nodeMap = new Map();
+  S.defaultExpanded = new Set();
+  if (!S.diff) return;
+  let budget = 400;
+  const walk = (n, depth) => {
+    S.nodeMap.set(n.id, n);
+    const isC = n.kind === "object" || n.kind === "array";
+    if (isC) {
+      const open = depth < 2 || (aggTotal(n.agg) > 0 && depth < 8);
+      if (open && budget > 0) { S.defaultExpanded.add(n.id); budget--; }
+    }
+    n.children.forEach((c) => walk(c, depth + 1));
+  };
+  walk(S.diff, 0);
+}
+
+const isExpanded = (id) =>
+  Object.prototype.hasOwnProperty.call(S.userToggles, id) ? S.userToggles[id] : S.defaultExpanded.has(id);
+
+/* ---------------- rendering: meta + summary ---------------- */
+
+function metaCardHTML(res, side, label) {
+  const cls = side === "a" ? "a" : "b";
+  let stats = "";
+  if (res.error) stats = '<span style="font-family:var(--mono);font-size:11px;color:var(--removed)">request failed</span>';
+  else {
+    const sc = res.status >= 200 && res.status < 300 ? "var(--added)" : res.status < 500 ? "var(--modified)" : "var(--removed)";
+    const size = res.size < 1024 ? res.size + " B" : (res.size / 1024).toFixed(1) + " KB";
+    stats = '<span class="stats"><span><span style="color:' + sc + ';font-weight:700">' + res.status + "</span> " + esc(res.statusText || "") + "</span><span>" + res.time + " ms</span><span>" + size + "</span></span>";
+  }
+  return '<div class="meta ' + cls + '"><div class="top"><span class="lbl">' + label + "</span>" + stats + "</div>"
+    + '<div class="url" title="' + esc(res.url) + '">' + esc(res.url) + "</div>"
+    + (res.error ? '<div class="fail">' + esc(res.error) + "</div>" : "")
+    + "</div>";
+}
+
+function renderResults() {
+  const r = S.results;
+  $("metaRow").innerHTML = metaCardHTML(r.a, "a", "Environment A") + metaCardHTML(r.b, "b", "Environment B");
+  renderSummary();
+  renderGrid();
+}
+
+function renderSummary() {
+  const el = $("summaryRow");
+  if (!S.diff) { el.innerHTML = ""; return; }
+  const agg = S.diff.agg, total = aggTotal(agg);
+  const defs = [
+    ["all", "All", null, total + " changes"],
+    ["added", "Added", "var(--added)", agg.added],
+    ["removed", "Removed", "var(--removed)", agg.removed],
+    ["modified", "Modified", "var(--modified)", agg.modified],
+    ["structural", "Structural", "var(--structural)", agg.structural],
+  ];
+  let html = '<div class="filters">';
+  for (const [id, label, color, count] of defs) {
+    const active = S.filter === id;
+    const c = color || "var(--accent)";
+    const style = active ? 'style="color:' + c + ";border-color:" + c + ';background:color-mix(in srgb, ' + c + ' 10%, transparent)"' : "";
+    html += '<button class="filt" data-filter="' + id + '" ' + style + ">"
+      + (color ? '<span class="dot" style="background:' + c + '"></span>' : "")
+      + label + '<span class="cnt"' + (active ? ' style="color:' + c + '"' : "") + ">" + count + "</span></button>";
+  }
+  html += "</div>";
+  const ep = S.results.endpoint;
+  html += total === 0
+    ? '<span class="verdict same">&#10003; responses are semantically identical</span>'
+    : '<span class="verdict">' + total + " differences &middot; " + esc(ep.method + " " + ep.path) + "</span>";
+  el.innerHTML = html;
+}
+
+$("summaryRow").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filter]");
+  if (!b) return;
+  S.filter = b.dataset.filter;
+  renderSummary();
+  renderGrid();
+});
+
+/* ---------------- rendering: diff grid ---------------- */
+
+function nodeMatchesFilterJS(node) {
+  const f = S.filter, a = node.agg;
+  if (f === "all") return true;
+  if (f === "added") return node.status === "added" || a.added > 0;
+  if (f === "removed") return node.status === "removed" || a.removed > 0;
+  if (f === "modified") return (node.status === "modified" && node.kind === "value") || a.modified > 0;
+  if (f === "structural") return node.status === "type_changed" || a.structural > 0;
+  return true;
+}
+
+function vHTML(v, opts) {
+  opts = opts || {};
+  const t = typeOf(v);
+  let cls = "v", txt = "";
+  if (t === "string") { cls += " v-str"; txt = JSON.stringify(v); }
+  else if (t === "number") { cls += " v-num"; txt = String(v); }
+  else if (t === "boolean") { cls += " v-bool"; txt = String(v); }
+  else if (t === "null") { cls += " v-null"; txt = "null"; }
+  else if (t === "array") { cls += " v-cont"; txt = "[" + v.length + "]"; }
+  else if (t === "object") { cls += " v-cont"; txt = "{" + Object.keys(v).length + "}"; }
+  else return '<span class="ghost">&mdash;</span>';
+  if (opts.dim) cls += " dim";
+  if (opts.strike) cls += " strike";
+  return '<span class="' + cls + '">' + esc(txt) + "</span>";
+}
+
+function chipsHTML(agg) {
+  let h = "";
+  if (agg.added) h += '<span class="chip a">+' + agg.added + "</span>";
+  if (agg.removed) h += '<span class="chip r">&minus;' + agg.removed + "</span>";
+  if (agg.modified) h += '<span class="chip m">~' + agg.modified + "</span>";
+  if (agg.structural) h += '<span class="chip s">&ne;' + agg.structural + "</span>";
+  return h ? '<span class="chips">' + h + "</span>" : "";
+}
+
+function badgeHTML(node) {
+  const m = node.match;
+  if (!m || m.method === "value") return "";
+  const low = m.method === "similarity" || (m.confidence < 78 && !m.manual);
+  const label = m.method === "key" ? "&#9911; " + esc(m.key) : m.method === "position" ? "by position" : "by similarity";
+  const conf = m.method === "key" ? (m.manual ? "manual" : m.confidence + "%") : "low confidence";
+  let menu = "";
+  if (S.openMenu === node.id) {
+    const current = S.overrides[node.id] || "__auto__";
+    const opts = [["__auto__", "Auto (inferred)"]]
+      .concat(m.candidates.slice(0, 6).map((c) => [c.key, "&#9911; " + esc(c.key) + " &middot; " + c.confidence + "%"]))
+      .concat([["__similarity__", "Similarity matching"], ["__position__", "Match by position"]]);
+    menu = '<span class="menu"><span class="mtitle">match items by</span>'
+      + opts.map(([val, lbl]) => '<button data-opt="' + esc(val) + '"' + (current === val ? ' class="cur"' : "") + ">" + lbl + (current === val ? "  &#10003;" : "") + "</button>").join("")
+      + "</span>";
+  }
+  return '<span class="menuwrap" data-menuwrap="1"><button class="badge ' + (low && !m.manual ? "lo" : "hi") + '" data-badge="' + esc(node.id) + '" title="Array matching strategy — click to override">'
+    + label + " &middot; " + conf + " &#9662;</button>" + menu + "</span>";
+}
+
+function rowHTML(node, depth) {
+  if (!nodeMatchesFilterJS(node)) return "";
+  const isContainer = node.kind === "object" || node.kind === "array";
+  const open = isContainer && isExpanded(node.id);
+  const indent = 14 + depth * 16;
+  const leftGhost = node.status === "added";
+  const rightGhost = node.status === "removed";
+  const leaf = !isContainer;
+
+  const keyHTML = (ghost) =>
+    '<span class="k' + (ghost ? " ghost" : "") + '">' + esc(node.key) + (isContainer ? "" : '<span class="colon">:</span>') + "</span>";
+
+  let leftInner, rightInner;
+  if (node.status === "type_changed") {
+    leftInner = keyHTML(false) + vHTML(node.left) + ' <span class="typetag">(' + typeOf(node.left) + ")</span>";
+    rightInner = keyHTML(false) + vHTML(node.right) + ' <span class="typetag">(' + typeOf(node.right) + ")</span>";
+  } else if (isContainer) {
+    leftInner = keyHTML(leftGhost)
+      + (node.left === undefined ? '<span class="ghost">&mdash;</span>' : vHTML(node.left, { dim: leftGhost }))
+      + (!open ? chipsHTML(node.agg) : "")
+      + (node.kind === "array" && open ? badgeHTML(node) : "");
+    rightInner = keyHTML(rightGhost)
+      + (node.right === undefined ? '<span class="ghost">&mdash;</span>' : vHTML(node.right, { dim: rightGhost }))
+      + (node.lowConfidence ? '<span class="chip conf" style="margin-left:6px" title="matched by similarity — ' + (node.matchScore || "?") + '% alike">&asymp; ' + node.matchScore + "%</span>" : "");
+  } else {
+    leftInner = keyHTML(leftGhost) + (leftGhost ? '<span class="ghost">&mdash;</span>' : vHTML(node.left, { dim: node.status === "modified", strike: node.status === "modified" }));
+    rightInner = keyHTML(rightGhost) + (rightGhost ? '<span class="ghost">&mdash;</span>' : vHTML(node.right));
+  }
+
+  const glyph = node.status === "added" ? "+" : node.status === "removed" ? "&minus;" : node.status === "modified" ? "~" : node.status === "type_changed" ? "&ne;"
+    : node.moved ? '<span class="moved" title="reordered — content unchanged">&#8645;</span>' : "";
+
+  const caret = isContainer ? '<span class="caret">&#9656;</span>' : '<span class="caret ph">&#9656;</span>';
+
+  let html = '<div class="row st-' + node.status + (isContainer ? " container" : " leaf") + (open ? " open" : "") + '" data-id="' + esc(node.id) + '">'
+    + '<div class="cell left" style="padding-left:' + indent + 'px">' + caret + leftInner + "</div>"
+    + '<div class="spine">' + glyph + "</div>"
+    + '<div class="cell right" style="padding-left:' + indent + 'px"><span class="caret ph">&#9656;</span>' + rightInner + "</div>"
+    + "</div>";
+
+  if (open) {
+    const kids = node.children;
+    const CAP = 150, KEEP = 60;
+    if (kids.length > CAP && !S.showAll.has(node.id)) {
+      let unchangedShown = 0, hidden = 0;
+      for (const c of kids) {
+        const changed = c.status !== "unchanged" || aggTotal(c.agg) > 0;
+        if (changed || unchangedShown < KEEP) {
+          html += rowHTML(c, depth + 1);
+          if (!changed) unchangedShown++;
+        } else hidden++;
+      }
+      if (hidden) html += '<div class="moreRow" data-more="' + esc(node.id) + '" style="padding-left:' + (indent + 16) + 'px">&hellip; ' + hidden + " unchanged items not rendered &mdash; click to show all</div>";
+    } else {
+      for (const c of kids) html += rowHTML(c, depth + 1);
+    }
+  }
+  return html;
+}
+
+function renderGrid() {
+  const wrap = $("gridWrap");
+  const scroll = wrap.scrollTop;
+  const r = S.results;
+
+  if (!S.diff) {
+    const bothNonJson = r && !r.a.error && !r.b.error && r.a.json === undefined && r.b.json === undefined;
+    let html = "";
+    if (bothNonJson) {
+      html = '<div class="nonjson">Both responses are non-JSON, so semantic comparison isn&#39;t available.<br>Raw bodies are '
+        + (r.a.text === r.b.text ? '<span class="good">byte-identical &#10003;</span>' : '<span class="bad">different &#10007;</span>') + ".</div>";
+    } else {
+      html = '<div class="nonjson">Comparison needs a JSON body from both environments.';
+      if (r.a.error) html += '<div class="bad" style="margin-top:8px">A: ' + esc(r.a.error) + "</div>";
+      if (r.b.error) html += '<div class="bad" style="margin-top:8px">B: ' + esc(r.b.error) + "</div>";
+      if (!r.a.error && r.a.json === undefined) html += '<div style="margin-top:8px">A returned a non-JSON body.</div>';
+      if (!r.b.error && r.b.json === undefined) html += '<div style="margin-top:8px">B returned a non-JSON body.</div>';
+      html += "</div>";
+    }
+    wrap.innerHTML = html;
+    return;
+  }
+
+  let html = '<div class="colheads"><div>Environment A</div><div></div><div>Environment B</div></div>';
+  html += rowHTML(S.diff, 0);
+  if (S.filter !== "all") {
+    html += '<div class="filternote">Showing only paths containing <span style="color:var(--text)">' + esc(S.filter) + "</span> changes &mdash; switch to All to see the full document.</div>";
+  }
+  wrap.innerHTML = html;
+  wrap.scrollTop = scroll;
+}
+
+/* ---------------- grid interactions ---------------- */
+
+$("gridWrap").addEventListener("click", (e) => {
+  const opt = e.target.closest("[data-opt]");
+  if (opt) {
+    const wrapEl = e.target.closest("[data-menuwrap]");
+    const badge = wrapEl && wrapEl.querySelector("[data-badge]");
+    const id = badge && badge.dataset.badge;
+    if (id) {
+      S.overrides[id] = opt.dataset.opt;
+      S.openMenu = null;
+      recomputeDiff();
+      renderSummary();
+      renderGrid();
+    }
+    e.stopPropagation();
+    return;
+  }
+  const badge = e.target.closest("[data-badge]");
+  if (badge) {
+    S.openMenu = S.openMenu === badge.dataset.badge ? null : badge.dataset.badge;
+    renderGrid();
+    e.stopPropagation();
+    return;
+  }
+  const more = e.target.closest("[data-more]");
+  if (more) {
+    S.showAll.add(more.dataset.more);
+    renderGrid();
+    return;
+  }
+  const row = e.target.closest(".row.container");
+  if (row) {
+    const id = row.dataset.id;
+    S.userToggles[id] = !isExpanded(id);
+    if (S.openMenu) S.openMenu = null;
+    renderGrid();
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (S.openMenu && !e.target.closest("[data-menuwrap]")) {
+    S.openMenu = null;
+    if (S.results) renderGrid();
+  }
+});
+</script>
+</body>
+</html>

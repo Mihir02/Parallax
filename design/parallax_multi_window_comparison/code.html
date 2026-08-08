@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Parallax - API Comparison</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-dim": "#10131a",
+                        "on-primary-fixed": "#001a42",
+                        "on-primary-fixed-variant": "#004395",
+                        "tertiary-fixed": "#ffdcc6",
+                        "surface-container-high": "#272a31",
+                        "error-container": "#93000a",
+                        "on-tertiary": "#502400",
+                        "tertiary": "#ffb786",
+                        "on-background": "#e1e2ec",
+                        "on-surface-variant": "#c2c6d6",
+                        "surface-container-highest": "#32353c",
+                        "surface": "#10131a",
+                        "surface-bright": "#363941",
+                        "inverse-on-surface": "#2e3038",
+                        "on-surface": "#e1e2ec",
+                        "on-primary-container": "#00285d",
+                        "tertiary-container": "#df7412",
+                        "on-secondary-container": "#c4abff",
+                        "on-tertiary-container": "#461f00",
+                        "on-secondary": "#3c0091",
+                        "on-error": "#690005",
+                        "surface-container": "#1d2027",
+                        "surface-container-low": "#191b23",
+                        "secondary-fixed-dim": "#d0bcff",
+                        "surface-container-lowest": "#0b0e15",
+                        "inverse-surface": "#e1e2ec",
+                        "on-secondary-fixed-variant": "#5516be",
+                        "primary-fixed": "#d8e2ff",
+                        "on-tertiary-fixed-variant": "#723600",
+                        "secondary": "#d0bcff",
+                        "on-tertiary-fixed": "#311400",
+                        "primary-container": "#4d8eff",
+                        "inverse-primary": "#005ac2",
+                        "outline-variant": "#424754",
+                        "on-error-container": "#ffdad6",
+                        "secondary-fixed": "#e9ddff",
+                        "on-primary": "#002e6a",
+                        "primary-fixed-dim": "#adc6ff",
+                        "background": "#10131a",
+                        "tertiary-fixed-dim": "#ffb786",
+                        "error": "#ffb4ab",
+                        "outline": "#8c909f",
+                        "secondary-container": "#571bc1",
+                        "surface-variant": "#32353c",
+                        "on-secondary-fixed": "#23005c",
+                        "primary": "#adc6ff",
+                        "surface-tint": "#adc6ff"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "spacing": {
+                        "xl": "32px",
+                        "base": "4px",
+                        "panel-padding": "12px",
+                        "md": "16px",
+                        "sm": "8px",
+                        "lg": "24px",
+                        "xs": "4px",
+                        "gutter": "1px"
+                    },
+                    "fontFamily": {
+                        "headline-lg": ["Inter"],
+                        "headline-md": ["Inter"],
+                        "code-sm": ["JetBrains Mono"],
+                        "headline-lg-mobile": ["Inter"],
+                        "body-md": ["Inter"],
+                        "code-md": ["JetBrains Mono"],
+                        "label-md": ["Inter"],
+                        "body-sm": ["Inter"]
+                    },
+                    "fontSize": {
+                        "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "600" }],
+                        "headline-md": ["18px", { "lineHeight": "24px", "fontWeight": "600" }],
+                        "code-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+                        "headline-lg-mobile": ["20px", { "lineHeight": "28px", "fontWeight": "600" }],
+                        "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "code-md": ["13px", { "lineHeight": "20px", "fontWeight": "400" }],
+                        "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+                        "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .split-pane-divider {
+            cursor: col-resize;
+        }
+        .diff-added { background-color: rgba(77, 142, 255, 0.1); border-left: 2px solid #4d8eff; }
+        .diff-removed { background-color: rgba(255, 180, 171, 0.1); border-left: 2px solid #ffb4ab; }
+        .diff-modified { background-color: rgba(208, 188, 255, 0.15); border-left: 2px solid #d0bcff; }
+        
+        /* Custom scrollbar for IDE feel */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #10131a; }
+        ::-webkit-scrollbar-thumb { background: #32353c; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #424754; }
+    </style>
+</head>
+<body class="bg-background text-on-background h-screen overflow-hidden flex flex-col font-body-sm">
+<!-- TopAppBar -->
+<header class="bg-surface-dim dark:bg-surface-dim border-b border-outline-variant flex items-center justify-between px-md h-12 w-full flex-shrink-0 z-10 transition-colors duration-150 ease-in-out">
+<div class="flex items-center gap-lg h-full">
+<div class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary" data-icon="compare_arrows">compare_arrows</span>
+                Parallax
+            </div>
+<nav class="hidden md:flex items-center h-full gap-sm">
+<a class="h-full flex items-center px-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface rounded-t-sm transition-colors duration-150 ease-in-out font-label-md text-label-md" href="#">Workspace</a>
+<a class="h-full flex items-center px-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface rounded-t-sm transition-colors duration-150 ease-in-out font-label-md text-label-md" href="#">Collections</a>
+<a class="h-full flex items-center px-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface rounded-t-sm transition-colors duration-150 ease-in-out font-label-md text-label-md" href="#">History</a>
+<a class="h-full flex items-center px-sm text-secondary border-b-2 border-secondary font-label-md text-label-md bg-surface-container-high/50" href="#">Compare</a>
+</nav>
+</div>
+<div class="flex items-center gap-sm">
+<button class="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out">
+<span class="material-symbols-outlined text-[18px]" data-icon="terminal">terminal</span>
+</button>
+<button class="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out">
+<span class="material-symbols-outlined text-[18px]" data-icon="notifications">notifications</span>
+</button>
+<button class="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out">
+<span class="material-symbols-outlined text-[18px]" data-icon="settings">settings</span>
+</button>
+<div class="w-6 h-6 rounded-full bg-surface-container-highest overflow-hidden ml-sm border border-outline-variant">
+<img alt="User Avatar" class="w-full h-full object-cover" data-alt="A small, professional user avatar portrait of an engineer in dark lighting, highly detailed, realistic, 8k resolution, modern corporate aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDJUFVMcpF_3KNVa8c_jLgvCd28c4jmXA4026nay5JcPj5ElHLKhegoY_-5-ZnuTkspA9Da4XbQEVOGJKyQY11DSKNYWscPJ0wkgPC2WFFnHY4d_scoSvfUPh-Z-br6z9bhpbxZiq6rN9TdFUFWIJEYly7HnxNris10KfL2PlsdoXbUcZuCvnX3HedSLEzzCSBaX5GXKEFaDJpSYGs4uwxpr2p5IWcpwq2H3JUK2VvEhoq5KkSuNLHL"/>
+</div>
+</div>
+</header>
+<!-- Main Layout -->
+<div class="flex-1 flex overflow-hidden">
+<!-- SideNavBar -->
+<aside class="bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant flex flex-col w-16 md:w-64 h-full flex-shrink-0 z-0">
+<!-- Header -->
+<div class="p-panel-padding border-b border-outline-variant hidden md:flex items-center gap-sm h-14">
+<div class="w-6 h-6 rounded bg-primary-container text-on-primary-container flex items-center justify-center font-bold text-label-md flex-shrink-0">
+                    P
+                </div>
+<div class="overflow-hidden flex-1">
+<div class="font-label-md text-label-md font-bold text-on-surface truncate">Main Workspace</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant truncate text-[11px]">Production</div>
+</div>
+<button class="text-on-surface-variant hover:text-on-surface"><span class="material-symbols-outlined text-[16px]">unfold_more</span></button>
+</div>
+<!-- Tabs -->
+<nav class="flex-1 overflow-y-auto py-sm">
+<a class="flex items-center gap-sm px-panel-padding py-2 text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform font-label-md text-label-md group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors" data-icon="api">api</span>
+<span class="hidden md:inline">APIs</span>
+</a>
+<a class="flex items-center gap-sm px-panel-padding py-2 text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform font-label-md text-label-md group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors" data-icon="folder">folder</span>
+<span class="hidden md:inline">Collections</span>
+</a>
+<a class="flex items-center gap-sm px-panel-padding py-2 text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform font-label-md text-label-md group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors" data-icon="cloud">cloud</span>
+<span class="hidden md:inline">Environments</span>
+</a>
+<a class="flex items-center gap-sm px-panel-padding py-2 text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform font-label-md text-label-md group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary transition-colors" data-icon="history">history</span>
+<span class="hidden md:inline">History</span>
+</a>
+<a class="flex items-center gap-sm px-panel-padding py-2 bg-secondary-container/20 text-secondary border-l-2 border-secondary font-label-md text-label-md group" href="#">
+<span class="material-symbols-outlined text-[18px]" data-icon="compare_arrows">compare_arrows</span>
+<span class="hidden md:inline font-bold">Comparisons</span>
+</a>
+</nav>
+<!-- Footer Tabs -->
+<div class="border-t border-outline-variant p-sm">
+<a class="flex items-center gap-sm px-panel-padding py-2 text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform font-label-md text-label-md group rounded" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-on-surface transition-colors" data-icon="person_add">person_add</span>
+<span class="hidden md:inline">Invite</span>
+</a>
+<a class="flex items-center gap-sm px-panel-padding py-2 text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform font-label-md text-label-md group rounded" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-on-surface transition-colors" data-icon="help">help</span>
+<span class="hidden md:inline">Help</span>
+</a>
+</div>
+</aside>
+<!-- Main Stage -->
+<main class="flex-1 flex bg-surface min-w-0">
+<!-- Window 1 (Env A) -->
+<div class="flex-1 flex flex-col min-w-0 border-r border-outline-variant bg-surface relative">
+<div class="h-8 flex justify-between items-center px-panel-padding border-b border-outline-variant bg-surface-container-low">
+<div class="flex items-center gap-2 text-on-surface font-label-md text-label-md">
+<span class="material-symbols-outlined text-[14px]">view_sidebar</span>
+        Editor Group 1
+    </div>
+<div class="flex items-center gap-2">
+<button class="text-on-surface-variant hover:text-on-surface"><span class="material-symbols-outlined text-[16px]">close</span></button>
+</div>
+</div>
+<div class="p-panel-padding flex flex-col gap-2 border-b border-outline-variant bg-surface-container-lowest">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-error"></span>
+<select class="bg-transparent border border-outline-variant rounded px-2 py-1 text-on-surface font-code-sm text-code-sm focus:ring-0 cursor-pointer font-bold">
+<option>Development (Local)</option>
+<option>Staging</option>
+</select>
+</div>
+<div class="flex gap-2">
+<div class="flex items-center gap-sm flex-1 min-w-0 bg-surface-variant border border-outline-variant rounded px-2 py-1">
+<span class="text-[10px] font-bold text-tertiary-container">GET</span>
+<input class="bg-transparent border-none w-full text-on-surface font-code-md text-code-md focus:ring-0 p-0" type="text" value="/api/v2/users/profile"/>
+</div>
+<button class="px-4 py-1.5 bg-secondary hover:bg-secondary/90 text-on-secondary rounded font-label-md text-label-md font-bold shadow-sm transition-colors flex items-center gap-1">
+            Send
+        </button>
+</div>
+</div>
+<div class="h-8 flex items-center px-panel-padding border-b border-outline-variant bg-surface-dim font-code-sm text-code-sm text-on-surface-variant">
+                        Response Body (JSON) - 200 OK
+                    </div>
+<div class="flex-1 overflow-auto p-panel-padding font-code-sm text-code-sm leading-relaxed">
+<pre class="text-on-surface"><code>{
+  <span class="text-primary-fixed-dim">"id"</span>: <span class="text-tertiary">"usr_987654321"</span>,
+  <span class="text-primary-fixed-dim">"status"</span>: <span class="text-tertiary">"active"</span>,
+  <span class="text-primary-fixed-dim">"profile"</span>: {
+    <span class="text-primary-fixed-dim">"first_name"</span>: <span class="text-tertiary">"Alex"</span>,
+    <span class="text-primary-fixed-dim">"last_name"</span>: <span class="text-tertiary">"Chen"</span>,
+<div class="diff-removed -mx-panel-padding px-panel-padding py-0.5">    <span class="text-primary-fixed-dim">"avatar_url"</span>: <span class="text-tertiary">"https://dev.cdn.com/u/123.jpg"</span>,</div><div class="diff-modified -mx-panel-padding px-panel-padding py-0.5">    <span class="text-primary-fixed-dim">"last_login"</span>: <span class="text-tertiary">"2023-10-25T14:30:00Z"</span>,</div>    <span class="text-primary-fixed-dim">"preferences"</span>: {
+      <span class="text-primary-fixed-dim">"theme"</span>: <span class="text-tertiary">"dark"</span>,
+      <span class="text-primary-fixed-dim">"notifications"</span>: <span class="text-secondary-fixed">true</span>
+    }
+  },
+  <span class="text-primary-fixed-dim">"features"</span>: [
+    <span class="text-tertiary">"beta_access"</span>,
+    <span class="text-tertiary">"api_v2"</span>
+  ]
+}</code></pre>
+</div>
+</div>
+<!-- Window 2 (Env B) -->
+<div class="flex-1 flex flex-col min-w-0 border-r border-outline-variant bg-surface relative">
+<div class="h-8 flex justify-between items-center px-panel-padding border-b border-outline-variant bg-surface-container-low">
+<div class="flex items-center gap-2 text-on-surface font-label-md text-label-md">
+<span class="material-symbols-outlined text-[14px]">view_sidebar</span>
+        Editor Group 2
+    </div>
+<div class="flex items-center gap-2">
+<button class="text-on-surface-variant hover:text-on-surface"><span class="material-symbols-outlined text-[16px]">close</span></button>
+</div>
+</div>
+<div class="p-panel-padding flex flex-col gap-2 border-b border-outline-variant bg-surface-container-lowest">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<select class="bg-transparent border border-outline-variant rounded px-2 py-1 text-on-surface font-code-sm text-code-sm focus:ring-0 cursor-pointer font-bold">
+<option>Production (v2.1)</option>
+<option>Production (v2.0)</option>
+</select>
+</div>
+<div class="flex gap-2">
+<div class="flex items-center gap-sm flex-1 min-w-0 bg-surface-variant border border-outline-variant rounded px-2 py-1">
+<span class="text-[10px] font-bold text-tertiary-container">GET</span>
+<input class="bg-transparent border-none w-full text-on-surface font-code-md text-code-md focus:ring-0 p-0" type="text" value="/api/v2/users/profile"/>
+</div>
+<button class="px-4 py-1.5 bg-secondary hover:bg-secondary/90 text-on-secondary rounded font-label-md text-label-md font-bold shadow-sm transition-colors flex items-center gap-1">
+            Send
+        </button>
+</div>
+</div>
+<div class="h-8 flex items-center px-panel-padding border-b border-outline-variant bg-surface-dim font-code-sm text-code-sm text-on-surface-variant">
+                        Response Body (JSON) - 200 OK
+                    </div>
+<div class="flex-1 overflow-auto p-panel-padding font-code-sm text-code-sm leading-relaxed">
+<pre class="text-on-surface"><code>{
+  <span class="text-primary-fixed-dim">"id"</span>: <span class="text-tertiary">"usr_987654321"</span>,
+  <span class="text-primary-fixed-dim">"status"</span>: <span class="text-tertiary">"active"</span>,
+  <span class="text-primary-fixed-dim">"profile"</span>: {
+    <span class="text-primary-fixed-dim">"first_name"</span>: <span class="text-tertiary">"Alex"</span>,
+    <span class="text-primary-fixed-dim">"last_name"</span>: <span class="text-tertiary">"Chen"</span>,
+<div class="diff-added -mx-panel-padding px-panel-padding py-0.5">    <span class="text-primary-fixed-dim">"avatar_id"</span>: <span class="text-tertiary">"img_777"</span>,</div><div class="diff-modified -mx-panel-padding px-panel-padding py-0.5">    <span class="text-primary-fixed-dim">"last_login"</span>: <span class="text-tertiary">"2023-10-26T09:15:22Z"</span>,</div>    <span class="text-primary-fixed-dim">"preferences"</span>: {
+      <span class="text-primary-fixed-dim">"theme"</span>: <span class="text-tertiary">"dark"</span>,
+      <span class="text-primary-fixed-dim">"notifications"</span>: <span class="text-secondary-fixed">true</span>
+    }
+  },
+  <span class="text-primary-fixed-dim">"features"</span>: [
+    <span class="text-tertiary">"beta_access"</span>,
+    <span class="text-tertiary">"api_v2"</span>,
+<div class="diff-added -mx-panel-padding px-panel-padding py-0.5">    <span class="text-tertiary">"experimental_dashboard"</span></div>  ]
+}</code></pre>
+</div>
+</div>
+<!-- Window 3 (Semantic Diff) -->
+<div class="flex-1 flex flex-col min-w-0 bg-surface">
+<div class="h-8 flex justify-between items-center px-panel-padding border-b border-outline-variant bg-surface-container-low">
+<div class="flex items-center gap-2 text-on-surface font-label-md text-label-md">
+<span class="material-symbols-outlined text-[14px]">view_sidebar</span>
+        Semantic Diff
+    </div>
+<div class="flex items-center gap-2">
+<button class="text-on-surface-variant hover:text-on-surface"><span class="material-symbols-outlined text-[16px]">close</span></button>
+</div>
+</div>
+<div class="p-panel-padding flex items-center justify-between border-b border-outline-variant bg-surface-container-lowest h-[89px]">
+<button class="px-3 py-1.5 bg-surface-variant border border-outline-variant rounded text-on-surface hover:bg-surface-container-highest transition-colors font-label-md text-label-md flex items-center gap-1">
+<span class="material-symbols-outlined text-[16px]">sync</span>
+        Refresh Diff
+    </button>
+<button class="px-4 py-1.5 bg-secondary hover:bg-secondary/90 text-on-secondary rounded font-label-md text-label-md font-bold shadow-sm transition-colors flex items-center gap-1">
+        Save Comparison
+    </button>
+</div>
+<div class="h-8 border-b border-outline-variant flex items-center px-panel-padding gap-md bg-surface-dim">
+<div class="flex items-center gap-3 font-code-sm text-code-sm flex-wrap">
+<label class="flex items-center gap-1 cursor-pointer text-primary">
+<input checked="" class="form-checkbox h-3 w-3 text-primary rounded-sm border-outline-variant bg-surface focus:ring-primary focus:ring-offset-surface-container-highest" type="checkbox"/>
+                            Added (2)
+                        </label>
+<label class="flex items-center gap-1 cursor-pointer text-error">
+<input checked="" class="form-checkbox h-3 w-3 text-error rounded-sm border-outline-variant bg-surface focus:ring-error focus:ring-offset-surface-container-highest" type="checkbox"/>
+                            Removed (1)
+                        </label>
+<label class="flex items-center gap-1 cursor-pointer text-secondary">
+<input checked="" class="form-checkbox h-3 w-3 text-secondary rounded-sm border-outline-variant bg-surface focus:ring-secondary focus:ring-offset-surface-container-highest" type="checkbox"/>
+                            Modified (1)
+                        </label>
+</div>
+</div>
+<div class="flex-1 overflow-auto p-panel-padding font-code-sm text-code-sm">
+<!-- Tree Diff View -->
+<div class="flex flex-col gap-1">
+<div class="flex items-start gap-2 hover:bg-surface-container-highest p-1 rounded">
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant mt-0.5">remove</span>
+<div class="flex-1">
+<div class="flex items-center gap-2">
+<span class="text-on-surface">profile</span>
+<span class="text-outline-variant">.</span>
+<span class="text-error line-through decoration-error/50">avatar_url</span>
+</div>
+</div>
+</div>
+<div class="flex items-start gap-2 hover:bg-surface-container-highest p-1 rounded bg-secondary-container/10 border border-secondary/20">
+<span class="material-symbols-outlined text-[14px] text-secondary mt-0.5">edit</span>
+<div class="flex-1">
+<div class="flex items-center gap-2">
+<span class="text-on-surface">profile</span>
+<span class="text-outline-variant">.</span>
+<span class="text-secondary font-bold">last_login</span>
+</div>
+<div class="flex items-center gap-2 mt-1 text-on-surface-variant pl-2 border-l border-outline-variant ml-1">
+<span class="line-through">"2023-10-25T14:30:00Z"</span>
+<span class="material-symbols-outlined text-[12px]">arrow_right_alt</span>
+<span class="text-secondary">"2023-10-26T09:15:22Z"</span>
+</div>
+</div>
+</div>
+<div class="flex items-start gap-2 hover:bg-surface-container-highest p-1 rounded">
+<span class="material-symbols-outlined text-[14px] text-primary mt-0.5">add</span>
+<div class="flex-1">
+<div class="flex items-center gap-2">
+<span class="text-on-surface">profile</span>
+<span class="text-outline-variant">.</span>
+<span class="text-primary font-bold">avatar_id</span>
+</div>
+</div>
+</div>
+<div class="flex items-start gap-2 hover:bg-surface-container-highest p-1 rounded">
+<span class="material-symbols-outlined text-[14px] text-primary mt-0.5">add</span>
+<div class="flex-1">
+<div class="flex items-center gap-2">
+<span class="text-on-surface">features</span>
+<span class="text-outline-variant">[2]</span>
+</div>
+<div class="flex items-center gap-2 mt-1 text-on-surface-variant pl-2 border-l border-outline-variant ml-1">
+<span class="text-primary">"experimental_dashboard"</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Footer -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest border-t border-outline-variant fixed bottom-0 w-full flex justify-between items-center px-md h-8 z-50 transition-opacity text-tertiary font-label-md text-label-md">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
+            Connected to Local Proxy
+        </div>
+<div class="flex gap-md">
+<a class="text-on-surface-variant hover:text-on-surface transition-colors" href="#">Online</a>
+<a class="text-on-surface-variant hover:text-on-surface transition-colors" href="#">Privacy</a>
+<a class="text-on-surface-variant hover:text-on-surface transition-colors" href="#">Docs</a>
+</div>
+</footer>
+</body></html>

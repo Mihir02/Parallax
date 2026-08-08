@@ -1,0 +1,467 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Parallax Request Editor</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "surface-dim": "#10131a",
+                    "on-primary-fixed": "#001a42",
+                    "on-primary-fixed-variant": "#004395",
+                    "tertiary-fixed": "#ffdcc6",
+                    "surface-container-high": "#272a31",
+                    "error-container": "#93000a",
+                    "on-tertiary": "#502400",
+                    "tertiary": "#ffb786",
+                    "on-background": "#e1e2ec",
+                    "on-surface-variant": "#c2c6d6",
+                    "surface-container-highest": "#32353c",
+                    "surface": "#10131a",
+                    "surface-bright": "#363941",
+                    "inverse-on-surface": "#2e3038",
+                    "on-surface": "#e1e2ec",
+                    "on-primary-container": "#00285d",
+                    "tertiary-container": "#df7412",
+                    "on-secondary-container": "#c4abff",
+                    "on-tertiary-container": "#461f00",
+                    "on-secondary": "#3c0091",
+                    "on-error": "#690005",
+                    "surface-container": "#1d2027",
+                    "surface-container-low": "#191b23",
+                    "secondary-fixed-dim": "#d0bcff",
+                    "surface-container-lowest": "#0b0e15",
+                    "inverse-surface": "#e1e2ec",
+                    "on-secondary-fixed-variant": "#5516be",
+                    "primary-fixed": "#d8e2ff",
+                    "on-tertiary-fixed-variant": "#723600",
+                    "secondary": "#d0bcff",
+                    "on-tertiary-fixed": "#311400",
+                    "primary-container": "#4d8eff",
+                    "inverse-primary": "#005ac2",
+                    "outline-variant": "#424754",
+                    "on-error-container": "#ffdad6",
+                    "secondary-fixed": "#e9ddff",
+                    "on-primary": "#002e6a",
+                    "primary-fixed-dim": "#adc6ff",
+                    "background": "#10131a",
+                    "tertiary-fixed-dim": "#ffb786",
+                    "error": "#ffb4ab",
+                    "outline": "#8c909f",
+                    "secondary-container": "#571bc1",
+                    "surface-variant": "#32353c",
+                    "on-secondary-fixed": "#23005c",
+                    "primary": "#adc6ff",
+                    "surface-tint": "#adc6ff"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.125rem",
+                    "lg": "0.25rem",
+                    "xl": "0.5rem",
+                    "full": "0.75rem"
+            },
+            "spacing": {
+                    "xl": "32px",
+                    "base": "4px",
+                    "panel-padding": "12px",
+                    "md": "16px",
+                    "sm": "8px",
+                    "lg": "24px",
+                    "xs": "4px",
+                    "gutter": "1px"
+            },
+            "fontFamily": {
+                    "headline-lg": [
+                            "Inter"
+                    ],
+                    "headline-md": [
+                            "Inter"
+                    ],
+                    "code-sm": [
+                            "JetBrains Mono"
+                    ],
+                    "headline-lg-mobile": [
+                            "Inter"
+                    ],
+                    "body-md": [
+                            "Inter"
+                    ],
+                    "code-md": [
+                            "JetBrains Mono"
+                    ],
+                    "label-md": [
+                            "Inter"
+                    ],
+                    "body-sm": [
+                            "Inter"
+                    ]
+            },
+            "fontSize": {
+                    "headline-lg": [
+                            "24px",
+                            {
+                                    "lineHeight": "32px",
+                                    "letterSpacing": "-0.02em",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "headline-md": [
+                            "18px",
+                            {
+                                    "lineHeight": "24px",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "code-sm": [
+                            "12px",
+                            {
+                                    "lineHeight": "18px",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "headline-lg-mobile": [
+                            "20px",
+                            {
+                                    "lineHeight": "28px",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "body-md": [
+                            "14px",
+                            {
+                                    "lineHeight": "20px",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "code-md": [
+                            "13px",
+                            {
+                                    "lineHeight": "20px",
+                                    "fontWeight": "400"
+                            }
+                    ],
+                    "label-md": [
+                            "12px",
+                            {
+                                    "lineHeight": "16px",
+                                    "fontWeight": "500"
+                            }
+                    ],
+                    "body-sm": [
+                            "13px",
+                            {
+                                    "lineHeight": "18px",
+                                    "fontWeight": "400"
+                            }
+                    ]
+            }
+    },
+        },
+      }
+    </script>
+<style>
+        /* Custom scrollbar for IDE feel */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: theme('colors.surface');
+        }
+        ::-webkit-scrollbar-thumb {
+            background: theme('colors.outline-variant');
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: theme('colors.outline');
+        }
+        .method-get { color: #10b981; } /* Green */
+        .method-post { color: #f59e0b; } /* Orange */
+        .method-put { color: #3b82f6; } /* Blue */
+        .method-delete { color: #ef4444; } /* Red */
+    </style>
+</head>
+<body class="bg-background text-on-surface font-body-md h-screen flex flex-col overflow-hidden">
+<!-- TopAppBar Medium -->
+<header class="bg-surface-dim dark:bg-surface-dim flex items-center justify-between px-md h-12 w-full docked full-width top-0 border-b border-outline-variant flat no shadows transition-colors duration-150 ease-in-out shrink-0">
+<div class="flex items-center h-full gap-lg">
+<div class="font-headline-md text-headline-md font-bold text-primary flex items-center gap-sm"><span class="material-symbols-outlined text-primary">compare_arrows</span>Parallax</div>
+<nav class="flex h-full"><a class="h-full flex items-center px-sm text-primary border-b-2 border-primary font-label-md text-label-md bg-surface-container-high/50" href="#">Workspace</a><a class="h-full flex items-center px-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface rounded-t-sm transition-colors duration-150 ease-in-out font-label-md text-label-md" href="#">Collections</a><a class="h-full flex items-center px-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface rounded-t-sm transition-colors duration-150 ease-in-out font-label-md text-label-md" href="#">History</a></nav>
+</div>
+<div class="flex items-center gap-sm"><button class="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out"><span class="material-symbols-outlined text-[18px]">terminal</span></button><button class="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out"><span class="material-symbols-outlined text-[18px]">notifications</span></button><button class="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out"><span class="material-symbols-outlined text-[18px]">settings</span></button><div class="w-6 h-6 rounded-full bg-surface-container-highest overflow-hidden ml-sm border border-outline-variant"><img alt="User Avatar" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCgyFq9tUDF9cbVFKO6vScXnR3xMFzcSfGwR1p5dz4FFG6a8q_kGsXYvtMTfTcb7P57sZzUYxpxRX3JxvZqOELsg-fXFm42mlLVmbuPu6Q3Yq8jV5Zpn4CJlSrqy8E3BV0APkhAIRG9pSj7s51PPPhm2HOPWUVs-oS2usnFe3lsjmiELcl3jF6U5tpYe-6oMeAZMrysPIKONGSiarUngq8GE7AMQAs9u8-I455a-vyo1vMjkbBBS9uE"></div></div>
+</header>
+<div class="flex flex-1 overflow-hidden relative">
+<!-- SideNavBar -->
+<aside class="bg-surface-container-low dark:bg-surface-container-low flex flex-col w-16 md:w-64 h-full docked h-screen left-0 border-r border-outline-variant flat no shadows shrink-0 z-10 transition-transform hidden md:flex">
+<!-- Header -->
+<div class="p-panel-padding border-b border-outline-variant flex items-center gap-sm">
+<div class="w-8 h-8 rounded bg-surface-variant flex items-center justify-center text-primary">
+<span class="material-symbols-outlined">api</span>
+</div>
+<div class="flex flex-col">
+<span class="font-label-md text-label-md font-semibold truncate text-on-surface">Main Workspace</span>
+<span class="font-code-sm text-code-sm text-on-surface-variant">Production</span>
+</div>
+</div>
+<!-- Global Tabs Area (Slim left edge concept incorporated here for density) -->
+<div class="flex flex-1 overflow-hidden">
+<!-- Nav Icons (Left narrow strip) -->
+<nav class="w-12 border-r border-outline-variant bg-surface flex flex-col items-center py-sm gap-sm shrink-0">
+<a class="w-10 h-10 rounded flex items-center justify-center bg-secondary-container text-on-secondary-container border-l-2 border-primary" href="#" title="APIs">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">api</span>
+</a>
+<a class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform" href="#" title="Collections">
+<span class="material-symbols-outlined">folder</span>
+</a>
+<a class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform" href="#" title="Environments">
+<span class="material-symbols-outlined">cloud</span>
+</a>
+<a class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform" href="#" title="History">
+<span class="material-symbols-outlined">history</span>
+</a>
+<a class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform" href="#" title="Comparisons">
+<span class="material-symbols-outlined">compare_arrows</span>
+</a>
+<div class="mt-auto flex flex-col gap-sm pb-sm">
+<a class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform" href="#" title="Invite">
+<span class="material-symbols-outlined">person_add</span>
+</a>
+<a class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container-highest active:scale-95 transition-transform" href="#" title="Help">
+<span class="material-symbols-outlined">help</span>
+</a>
+</div>
+</nav>
+<!-- Tree View (Wide panel) -->
+<div class="flex-1 overflow-y-auto p-xs font-code-sm text-code-sm">
+<!-- Tree Item -->
+<div class="flex flex-col gap-xs">
+<!-- Collection Folder -->
+<div class="flex items-center gap-xs px-xs py-[6px] hover:bg-surface-variant rounded cursor-pointer text-on-surface group">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant group-hover:text-on-surface">folder</span>
+<span class="truncate">User Service API</span>
+</div>
+<!-- Endpoints -->
+<div class="pl-md flex flex-col gap-xs">
+<div class="flex items-center gap-xs px-xs py-[4px] bg-surface-variant border-l-2 border-primary cursor-pointer">
+<span class="method-get font-bold w-10 shrink-0">GET</span>
+<span class="truncate text-on-surface">/api/v1/users</span>
+</div>
+<div class="flex items-center gap-xs px-xs py-[4px] hover:bg-surface-variant cursor-pointer border-l-2 border-transparent">
+<span class="method-post font-bold w-10 shrink-0">POST</span>
+<span class="truncate text-on-surface-variant hover:text-on-surface">/api/v1/users</span>
+</div>
+<div class="flex items-center gap-xs px-xs py-[4px] hover:bg-surface-variant cursor-pointer border-l-2 border-transparent">
+<span class="method-get font-bold w-10 shrink-0">GET</span>
+<span class="truncate text-on-surface-variant hover:text-on-surface">/api/v1/users/{id}</span>
+</div>
+<div class="flex items-center gap-xs px-xs py-[4px] hover:bg-surface-variant cursor-pointer border-l-2 border-transparent">
+<span class="method-delete font-bold w-10 shrink-0">DEL</span>
+<span class="truncate text-on-surface-variant hover:text-on-surface">/api/v1/users/{id}</span>
+</div>
+</div>
+<!-- Collection Folder 2 -->
+<div class="flex items-center gap-xs px-xs py-[6px] hover:bg-surface-variant rounded cursor-pointer text-on-surface group mt-sm">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant group-hover:text-on-surface">folder</span>
+<span class="truncate">Auth Service</span>
+</div>
+</div>
+</div>
+</div>
+</aside>
+<!-- Main Stage (Request Editor & Response) -->
+<main class="flex-1 flex flex-col min-w-0 bg-surface">
+<!-- TopAppBar Small (Request Header) -->
+<div class="bg-surface dark:bg-surface flex items-center gap-sm px-panel-padding h-10 w-full full-width border-b border-outline-variant flat no shadows shrink-0">
+<div class="flex items-center gap-xs cursor-pointer hover:bg-surface-container-high p-xs rounded -ml-xs text-on-surface-variant">
+<span class="material-symbols-outlined text-[18px]">arrow_right</span>
+<span class="font-code-md text-code-md text-on-surface truncate max-w-[200px]">Get All Users</span>
+</div>
+<div class="flex-1"></div> <!-- Spacer -->
+<!-- Environment Selector -->
+<div class="flex items-center border border-outline-variant rounded bg-surface-dim px-sm py-[4px] cursor-pointer hover:border-outline text-on-surface-variant font-code-sm text-code-sm gap-xs">
+<div class="w-2 h-2 rounded-full bg-emerald-500"></div>
+                    Production
+                    <span class="material-symbols-outlined text-[16px]">expand_more</span>
+</div>
+<!-- Actions -->
+<div class="flex items-center gap-sm">
+<button class="px-md py-[4px] rounded bg-surface-variant border border-outline-variant text-on-surface hover:bg-surface-bright font-label-md text-label-md transition-colors">
+                        Save
+                    </button>
+<button class="px-md py-[4px] rounded bg-primary-container text-on-primary-container hover:bg-primary font-label-md text-label-md transition-colors flex items-center gap-xs">
+<span class="material-symbols-outlined text-[16px]">send</span>
+                        Send
+                    </button>
+</div>
+</div>
+<!-- URL Bar Area -->
+<div class="p-panel-padding border-b border-outline-variant flex items-center gap-sm bg-surface-container-lowest shrink-0">
+<div class="flex flex-1 items-center border border-outline-variant rounded bg-surface-dim focus-within:border-primary focus-within:ring-1 focus-within:ring-primary overflow-hidden h-10 transition-all">
+<!-- Method Selector -->
+<div class="px-sm h-full flex items-center border-r border-outline-variant bg-surface-container-low cursor-pointer hover:bg-surface-variant text-on-surface font-code-md text-code-md font-bold method-get gap-xs select-none">
+                        GET
+                        <span class="material-symbols-outlined text-[16px] text-on-surface-variant">arrow_drop_down</span>
+</div>
+<!-- URL Input -->
+<input class="flex-1 bg-transparent border-none text-on-surface font-code-md text-code-md px-sm focus:ring-0 w-full placeholder:text-on-surface-variant" placeholder="Enter request URL" type="text" value="https://api.parallax.dev/v1/users">
+</div>
+</div>
+<!-- Request Configuration (Upper Half) -->
+<div class="flex-1 flex flex-col min-h-0 border-b border-outline-variant bg-surface">
+<!-- Request Tabs -->
+<div class="flex px-md border-b border-outline-variant bg-surface-container-lowest shrink-0 h-8">
+<button class="px-sm h-full font-label-md text-label-md text-primary border-b-2 border-primary">Params</button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent">Headers <span class="text-[10px] bg-surface-variant px-[4px] rounded ml-xs">2</span></button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent">Auth</button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent flex items-center gap-xs">Body <div class="w-1.5 h-1.5 rounded-full bg-surface-variant"></div></button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent">Scripts</button>
+</div>
+<!-- Params Table -->
+<div class="flex-1 overflow-y-auto p-panel-padding bg-surface">
+<div class="flex flex-col font-code-sm text-code-sm w-full border border-outline-variant rounded bg-surface-dim">
+<!-- Table Header -->
+<div class="flex items-center border-b border-outline-variant text-on-surface-variant bg-surface-container-low px-sm py-[6px]">
+<div class="w-8 flex justify-center"></div>
+<div class="flex-1 border-r border-outline-variant px-sm">Key</div>
+<div class="flex-1 border-r border-outline-variant px-sm">Value</div>
+<div class="flex-1 px-sm">Description</div>
+</div>
+<!-- Row 1 -->
+<div class="flex items-center border-b border-outline-variant hover:bg-surface-variant group">
+<div class="w-8 flex justify-center text-on-surface-variant">
+<input checked="" class="rounded border-outline-variant bg-surface-dim text-primary focus:ring-primary focus:ring-offset-0 w-3 h-3 cursor-pointer" type="checkbox">
+</div>
+<div class="flex-1 border-r border-outline-variant relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 focus:bg-surface-highlight placeholder:text-on-surface-variant" placeholder="Key" type="text" value="limit">
+</div>
+<div class="flex-1 border-r border-outline-variant relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 focus:bg-surface-highlight placeholder:text-on-surface-variant" placeholder="Value" type="text" value="50">
+</div>
+<div class="flex-1 relative flex items-center">
+<input class="w-full bg-transparent border-none text-on-surface-variant px-sm py-[6px] focus:ring-0 focus:bg-surface-highlight placeholder:text-outline" placeholder="Description" type="text" value="">
+<button class="opacity-0 group-hover:opacity-100 absolute right-sm text-on-surface-variant hover:text-error transition-opacity">
+<span class="material-symbols-outlined text-[16px]">delete</span>
+</button>
+</div>
+</div>
+<!-- Row 2 -->
+<div class="flex items-center border-b border-outline-variant hover:bg-surface-variant group">
+<div class="w-8 flex justify-center text-on-surface-variant">
+<input checked="" class="rounded border-outline-variant bg-surface-dim text-primary focus:ring-primary focus:ring-offset-0 w-3 h-3 cursor-pointer" type="checkbox">
+</div>
+<div class="flex-1 border-r border-outline-variant relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 focus:bg-surface-highlight placeholder:text-on-surface-variant" placeholder="Key" type="text" value="status">
+</div>
+<div class="flex-1 border-r border-outline-variant relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 focus:bg-surface-highlight placeholder:text-on-surface-variant" placeholder="Value" type="text" value="active">
+</div>
+<div class="flex-1 relative flex items-center">
+<input class="w-full bg-transparent border-none text-on-surface-variant px-sm py-[6px] focus:ring-0 focus:bg-surface-highlight placeholder:text-outline" placeholder="Description" type="text" value="">
+<button class="opacity-0 group-hover:opacity-100 absolute right-sm text-on-surface-variant hover:text-error transition-opacity">
+<span class="material-symbols-outlined text-[16px]">delete</span>
+</button>
+</div>
+</div>
+<!-- Empty Row for New Entry -->
+<div class="flex items-center group text-on-surface-variant">
+<div class="w-8 flex justify-center">
+</div>
+<div class="flex-1 border-r border-outline-variant relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 placeholder:text-outline" placeholder="New key" type="text">
+</div>
+<div class="flex-1 border-r border-outline-variant relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 placeholder:text-outline" placeholder="Value" type="text">
+</div>
+<div class="flex-1 relative">
+<input class="w-full bg-transparent border-none text-on-surface px-sm py-[6px] focus:ring-0 placeholder:text-outline" placeholder="Description" type="text">
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Response Viewer (Lower Half) -->
+<div class="flex-1 flex flex-col min-h-0 bg-surface-dim">
+<!-- Response Status Header -->
+<div class="flex items-center justify-between px-md py-[6px] border-b border-outline-variant bg-surface-container-lowest shrink-0">
+<div class="flex items-center gap-md font-code-sm text-code-sm">
+<div class="flex items-center gap-xs">
+<span class="text-on-surface-variant">Status:</span>
+<span class="text-emerald-500 font-bold flex items-center gap-xs">
+                                200 OK
+                                <div class="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
+</span>
+</div>
+<div class="flex items-center gap-xs text-on-surface-variant">
+<span class="">Time:</span>
+<span class="text-on-surface font-semibold">124 ms</span>
+</div>
+<div class="flex items-center gap-xs text-on-surface-variant">
+<span class="">Size:</span>
+<span class="text-on-surface font-semibold">1.2 KB</span>
+</div>
+</div>
+<div class="flex items-center gap-sm">
+<button class="text-on-surface-variant hover:text-on-surface transition-colors" title="Copy Response">
+<span class="material-symbols-outlined text-[16px]">content_copy</span>
+</button>
+<button class="text-on-surface-variant hover:text-on-surface transition-colors" title="Download">
+<span class="material-symbols-outlined text-[16px]">download</span>
+</button>
+</div>
+</div>
+<!-- Response Tabs -->
+<div class="flex px-md border-b border-outline-variant bg-surface-container-low shrink-0 h-8">
+<button class="px-sm h-full font-label-md text-label-md text-primary border-b-2 border-primary">Pretty</button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent">Raw</button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent flex items-center gap-xs">Headers <span class="text-[10px] bg-surface-variant px-[4px] rounded text-on-surface">14</span></button>
+<button class="px-sm h-full font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-variant transition-colors border-b-2 border-transparent">Timeline</button>
+</div>
+<!-- JSON Editor Area (Mocked with syntax highlighting classes) -->
+<div class="flex-1 overflow-auto bg-[#0d0d0d] relative font-code-md text-code-md leading-relaxed selection:bg-surface-container-high">
+<!-- Line Numbers -->
+<div class="absolute left-0 top-0 bottom-0 w-10 bg-surface-container-lowest border-r border-outline-variant text-right py-sm text-on-surface-variant select-none opacity-50 text-[12px] flex flex-col pr-2">
+<span class="">1</span><span class="">2</span><span class="">3</span><span class="">4</span><span class="">5</span><span class="">6</span><span class="">7</span><span class="">8</span><span class="">9</span><span class="">10</span><span class="">11</span><span class="">12</span><span class="">13</span><span class="">14</span>
+</div>
+<!-- Code Content -->
+<pre class="pl-14 py-sm m-0 text-on-surface"><code class="language-json">
+<span class="text-on-surface-variant">{</span>
+  <span class="text-primary">"data"</span><span class="text-on-surface-variant">: [</span>
+    <span class="text-on-surface-variant">{</span>
+      <span class="text-primary">"id"</span><span class="text-on-surface-variant">:</span> <span class="text-emerald-400">"usr_9f8d7e6c5b4a"</span><span class="text-on-surface-variant">,</span>
+      <span class="text-primary">"object"</span><span class="text-on-surface-variant">:</span> <span class="text-emerald-400">"user"</span><span class="text-on-surface-variant">,</span>
+      <span class="text-primary">"created_at"</span><span class="text-on-surface-variant">:</span> <span class="text-tertiary-container">1698765432</span><span class="text-on-surface-variant">,</span>
+      <span class="text-primary">"email"</span><span class="text-on-surface-variant">:</span> <span class="text-emerald-400">"developer@parallax.dev"</span><span class="text-on-surface-variant">,</span>
+      <span class="text-primary">"status"</span><span class="text-on-surface-variant">:</span> <span class="text-emerald-400">"active"</span><span class="text-on-surface-variant">,</span>
+      <span class="text-primary">"metadata"</span><span class="text-on-surface-variant">: {</span>
+        <span class="text-primary">"role"</span><span class="text-on-surface-variant">:</span> <span class="text-emerald-400">"admin"</span><span class="text-on-surface-variant">,</span>
+        <span class="text-primary">"last_login"</span><span class="text-on-surface-variant">:</span> <span class="text-tertiary-container">1698765430</span>
+      <span class="text-on-surface-variant">}</span>
+    <span class="text-on-surface-variant">}</span>
+  <span class="text-on-surface-variant">]</span>
+<span class="text-on-surface-variant">}</span>
+</code></pre>
+</div>
+</div>
+</main>
+</div>
+<!-- Footer -->
+<footer class="bg-surface-container-lowest dark:bg-surface-container-lowest text-tertiary font-label-md text-label-md docked full-width bottom-0 border-t border-outline-variant flat no shadows fixed bottom-0 w-full flex justify-between items-center px-md h-8 z-50">
+<div class="flex items-center gap-xs">
+<div class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
+            Connected to Local Proxy
+        </div>
+<div class="flex gap-md">
+<a class="text-on-surface-variant hover:text-on-surface transition-opacity" href="#">Online</a>
+<a class="text-on-surface-variant hover:text-on-surface transition-opacity" href="#">Privacy</a>
+<a class="text-on-surface-variant hover:text-on-surface transition-opacity" href="#">Docs</a>
+</div>
+</footer>
+
+
+</body></html>

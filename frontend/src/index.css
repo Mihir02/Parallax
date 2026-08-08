@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.material-symbols-outlined.fill {
+  font-variation-settings: 'FILL' 1;
+}
+
+/* Custom scrollbar for IDE feel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #10131a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #32353c; /* surface-variant */
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #424754; /* outline-variant */
+}
+
+.method-get { color: #00c896; } /* Green */
+.method-post { color: #ff9f1c; } /* Orange */
+.method-put { color: #3b82f6; } /* Blue */
+.method-delete { color: #ff4d4d; } /* Red */
+
+.diff-added { background-color: rgba(77, 142, 255, 0.1); border-left: 2px solid #4d8eff; }
+.diff-removed { background-color: rgba(255, 180, 171, 0.1); border-left: 2px solid #ffb4ab; }
+.diff-modified { background-color: rgba(208, 188, 255, 0.15); border-left: 2px solid #d0bcff; }
+
+.ide-input-focus:focus-within {
+  border-color: #4d8eff !important;
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.4s ease-out forwards;
+}

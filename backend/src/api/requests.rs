@@ -1,5 +1,6 @@
 use crate::api::environments::load_environment;
 use crate::api::history::{self, HistoryRecord};
+use crate::api::request_history::{self, RequestHistoryRecord};
 use crate::db::Db;
 use crate::domain::diff_engine::{DiffEngine, DiffOptions};
 use crate::domain::request_engine::{RequestEngine, ResolvedEnvironment};
@@ -18,12 +19,39 @@ fn environment_for(db: &Db, spec: &RequestSpec) -> ResolvedEnvironment {
 }
 
 /// Execute a single request — the "Send" button in the request editor.
+/// Every send is recorded in the request log; comparisons are NOT logged here
+/// (they run through handle_compare_requests and land in comparison history).
 pub async fn handle_execute_request(
     State(db): State<Db>,
     Json(payload): Json<ExecuteRequestPayload>,
 ) -> Json<ExecuteRequestResponse> {
     let env = environment_for(&db, &payload.request);
     let response = RequestEngine::execute(&payload.request, &env).await;
+
+    request_history::insert_logged(
+        &db,
+        RequestHistoryRecord {
+            method: response.method.clone(),
+            url: response.resolved_url.clone(),
+            status: response.status,
+            status_text: response.status_text.clone(),
+            time_ms: response.time_ms,
+            size_bytes: response.size_bytes as u64,
+            content_type: response.content_type.clone(),
+            env_id: payload.request.environment_id.clone().unwrap_or_default(),
+            env_name: env.name.clone(),
+            source: payload
+                .source
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "editor".to_string()),
+            error: response.error.clone(),
+            request_json: serde_json::to_string(&payload.request).unwrap_or_default(),
+            response_body: response.body.clone(),
+            response_headers_json: serde_json::to_string(&response.headers)
+                .unwrap_or_else(|_| "[]".to_string()),
+        },
+    );
 
     Json(ExecuteRequestResponse {
         execution_id: format!("exec_{}", Uuid::new_v4().simple()),

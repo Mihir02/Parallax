@@ -1,20 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useCollectionStore } from '../../stores/useCollectionStore';
+import { useEditorStore } from '../../stores/useEditorStore';
+import { useEnvironmentStore } from '../../stores/useEnvironmentStore';
 import { Collection, CollectionEndpoint } from '../../types/collection';
+import { methodClass, shortMethod } from '../request-editor/methodColors';
 
 interface CollectionTreeProps {
   onSelectEndpoint: () => void;
 }
-
-const METHOD_COLOR: Record<string, string> = {
-  GET: 'text-[#00c896]',
-  POST: 'text-[#ff9f1c]',
-  PUT: 'text-[#3b82f6]',
-  PATCH: 'text-[#3b82f6]',
-  DELETE: 'text-[#ff4d4d]',
-};
-
-const shortMethod = (m: string) => (m === 'DELETE' ? 'DEL' : m.slice(0, 4));
 
 /** Group a collection's endpoints by their Postman folder path. */
 export function groupByFolder(
@@ -34,8 +27,15 @@ export function groupByFolder(
 }
 
 export const CollectionTree: React.FC<CollectionTreeProps> = ({ onSelectEndpoint }) => {
-  const { collections, selected, select, remove } = useCollectionStore();
+  const { collections, remove } = useCollectionStore();
+  const openEndpoint = useEditorStore((s) => s.openEndpoint);
+  const editorTabs = useEditorStore((s) => s.tabs);
+  const activeTabId = useEditorStore((s) => s.activeTabId);
+  const defaultEnvironmentId = useEnvironmentStore((s) => s.defaultEnvironmentId);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  const activeBinding =
+    editorTabs.find((t) => t.id === activeTabId)?.binding ?? null;
 
   const grouped = useMemo(
     () =>
@@ -100,13 +100,13 @@ export const CollectionTree: React.FC<CollectionTreeProps> = ({ onSelectEndpoint
                   <div className="flex flex-col pl-lg border-l border-outline-variant ml-[11px] gap-[2px]">
                     {endpoints.map((ep) => {
                       const isSelected =
-                        selected?.collectionId === collection.id &&
-                        selected?.endpointId === ep.id;
+                        activeBinding?.collectionId === collection.id &&
+                        activeBinding?.endpointId === ep.id;
                       return (
                         <button
                           key={ep.id}
                           onClick={() => {
-                            select({ collectionId: collection.id, endpointId: ep.id });
+                            openEndpoint(collection.id, ep, defaultEnvironmentId());
                             onSelectEndpoint();
                           }}
                           title={`${ep.method} ${ep.path}${ep.query}`}
@@ -117,9 +117,9 @@ export const CollectionTree: React.FC<CollectionTreeProps> = ({ onSelectEndpoint
                           }`}
                         >
                           <span
-                            className={`font-code-sm text-code-sm font-bold min-w-[32px] uppercase tracking-tight ${
-                              METHOD_COLOR[ep.method] ?? 'text-on-surface-variant'
-                            }`}
+                            className={`font-code-sm text-code-sm font-bold min-w-[32px] uppercase tracking-tight ${methodClass(
+                              ep.method
+                            )}`}
                           >
                             {shortMethod(ep.method)}
                           </span>

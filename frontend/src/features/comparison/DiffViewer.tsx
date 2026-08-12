@@ -8,6 +8,11 @@ interface DiffViewerProps {
   leftLabel: string;
   rightLabel: string;
   diffTree: DiffNode | null;
+  /**
+   * Namespaces filter and collapse state so simultaneous panels (Quick Compare
+   * plus one per multi-window pair) don't share UI state.
+   */
+  scopeId?: string;
   onOverrideKey: (path: string, overrideKey: string) => void;
   onPrevDiff?: () => void;
   onNextDiff?: () => void;
@@ -21,6 +26,11 @@ interface DiffViewerProps {
    * for narrow panels such as the multi-window diff rail.
    */
   stacked?: boolean;
+  /**
+   * The red/blue label strip above the tree. Pair panels already show the
+   * labels in their summary cards, so they turn this off.
+   */
+  showLabelsHeader?: boolean;
 }
 
 /**
@@ -31,6 +41,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   leftLabel,
   rightLabel,
   diffTree,
+  scopeId = 'default',
   onOverrideKey,
   onPrevDiff,
   onNextDiff,
@@ -39,18 +50,20 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   totalDiffs = 0,
   emptyMessage = 'No diff computed yet. Enter JSON inputs and click Compare.',
   stacked = false,
+  showLabelsHeader = true,
 }) => {
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-surface overflow-hidden">
       <DiffFilterBar
         diffTree={diffTree}
+        scopeId={scopeId}
         onPrevDiff={onPrevDiff}
         onNextDiff={onNextDiff}
         activeDiffIndex={activeDiffIndex}
         totalDiffs={totalDiffs}
       />
 
-      {!stacked && (
+      {!stacked && showLabelsHeader && (
         <div className="grid grid-cols-[1fr_36px_1fr] bg-surface-container-low border-b border-outline-variant text-[11px] font-mono font-bold tracking-wider uppercase select-none shrink-0">
           <div className="px-3 py-1.5 text-error flex items-center gap-2 truncate">
             <span className="w-2 h-2 rounded-full bg-error shrink-0" />
@@ -69,6 +82,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
       {diffTree ? (
         <SemanticDiffTree
           diffTree={diffTree}
+          scopeId={scopeId}
           onOverrideKey={onOverrideKey}
           activeDiffId={activeDiffId}
           leftLabel={leftLabel}

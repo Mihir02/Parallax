@@ -2,12 +2,12 @@ pub mod collections;
 pub mod diff;
 pub mod environments;
 pub mod history;
+pub mod request_history;
 pub mod requests;
-pub mod sessions;
 
 use crate::db::Db;
 use axum::{
-    routing::{delete, get, post},
+    routing::{get, post},
     Router,
 };
 use tower_http::cors::{Any, CorsLayer};
@@ -29,20 +29,28 @@ pub fn create_router(db: Db) -> Router {
         // Shared semantic diff
         .route("/api/diff/compare", post(diff::handle_diff_compare))
         // Collections
-        .route("/api/collections", get(collections::handle_get_collections))
+        .route(
+            "/api/collections",
+            get(collections::handle_get_collections).post(collections::handle_create_collection),
+        )
         .route(
             "/api/collections/import",
             post(collections::handle_import_collection),
         )
         .route(
             "/api/collections/:id",
-            delete(collections::handle_delete_collection),
+            axum::routing::put(collections::handle_update_collection)
+                .delete(collections::handle_delete_collection),
         )
         // Environments
         .route(
             "/api/environments",
             get(environments::handle_get_environments)
                 .post(environments::handle_create_environment),
+        )
+        .route(
+            "/api/environments/import",
+            post(environments::handle_import_environment),
         )
         .route(
             "/api/environments/:id",
@@ -58,7 +66,12 @@ pub fn create_router(db: Db) -> Router {
             "/api/history/:id",
             get(history::handle_get_history_item).delete(history::handle_delete_history_item),
         )
-        .route("/api/sessions", get(sessions::handle_get_sessions))
+        // Request execution log (single sends; comparisons live in /api/history)
+        .route("/api/request-history", get(request_history::handle_list))
+        .route(
+            "/api/request-history/:id",
+            get(request_history::handle_get).delete(request_history::handle_delete),
+        )
         .layer(cors)
         .with_state(db)
 }

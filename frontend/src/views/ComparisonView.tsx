@@ -1,149 +1,57 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { compareDiff, describeError } from '../api/client';
-import { DiffNode } from '../types/diff';
+import React, { useEffect, useMemo } from 'react';
 import { DiffViewer } from '../features/comparison/DiffViewer';
-import { JsonCodeEditor, findJsonError } from '../components/common/JsonCodeEditor';
+import { JsonCodeEditor } from '../components/common/JsonCodeEditor';
+import { SplitPane } from '../components/common/SplitPane';
 import { useComparisonStore } from '../stores/useComparisonStore';
+import { useQuickCompareStore } from '../stores/useQuickCompareStore';
 import { ancestorIdsOf, collectDiffNodes } from '../features/comparison/diffNavigation';
 import { AlertTriangle, Columns, FileJson, Layers, Play, RefreshCw } from 'lucide-react';
 
-export interface QuickCompareRestoreState {
-  leftJson: string;
-  rightJson: string;
-  leftLabel: string;
-  rightLabel: string;
-  overrides: Record<string, string>;
-}
+const SCOPE = 'quick-compare';
 
-interface ComparisonViewProps {
-  restore?: QuickCompareRestoreState | null;
-  onRestoreConsumed?: () => void;
-}
+/** Quick JSON Compare: two free-form documents through the shared Rust diff. */
+export const ComparisonView: React.FC = () => {
+  const {
+    leftInput,
+    rightInput,
+    leftLabel,
+    rightLabel,
+    diffTree,
+    loading,
+    error,
+    viewMode,
+    showInputPanel,
+    activeDiffIndex,
+    setLeftInput,
+    setRightInput,
+    setLeftLabel,
+    setRightLabel,
+    setViewMode,
+    setShowInputPanel,
+    setActiveDiffIndex,
+    formatBoth,
+    runComparison,
+  } = useQuickCompareStore();
 
-type ViewMode = 'split' | 'tree' | 'json';
+  const filter = useComparisonStore((s) => s.filters[SCOPE] ?? 'all');
+  const keyOverrides = useComparisonStore((s) => s.keyOverrides);
+  const setKeyOverride = useComparisonStore((s) => s.setKeyOverride);
+  const expandNodes = useComparisonStore((s) => s.expandNodes);
 
-export const ComparisonView: React.FC<ComparisonViewProps> = ({
-  restore,
-  onRestoreConsumed,
-}) => {
-  const [loading, setLoading] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('split');
-  const [showInputPanel, setShowInputPanel] = useState(true);
-
-  // Two free-form inputs with user-editable labels. No presets, no demo payloads.
-  const [leftInput, setLeftInput] = useState('');
-  const [rightInput, setRightInput] = useState('');
-  const [leftLabel, setLeftLabel] = useState('Left Input');
-  const [rightLabel, setRightLabel] = useState('Right Input');
-
-  const [diffTree, setDiffTree] = useState<DiffNode | null>(null);
-  const [activeDiffIndex, setActiveDiffIndex] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-
-  const { filter, keyOverrides, setKeyOverride, replaceKeyOverrides, expandNodes } =
-    useComparisonStore();
-
-  const diffNodes = useMemo(
-    () => collectDiffNodes(diffTree, filter),
-    [diffTree, filter]
-  );
+  const diffNodes = useMemo(() => collectDiffNodes(diffTree, filter), [diffTree, filter]);
   const activeDiffId = diffNodes[activeDiffIndex]?.id;
 
   // Navigating to a difference inside a collapsed subtree must reveal it.
   useEffect(() => {
-    if (activeDiffId) expandNodes(ancestorIdsOf(diffTree, activeDiffId));
+    if (activeDiffId) expandNodes(SCOPE, ancestorIdsOf(diffTree, activeDiffId));
   }, [activeDiffId, diffTree, expandNodes]);
 
   // Filter changes can shrink the list out from under the cursor.
   useEffect(() => {
-    setActiveDiffIndex((i) => (i >= diffNodes.length ? 0 : i));
-  }, [diffNodes.length]);
+    if (activeDiffIndex >= diffNodes.length) setActiveDiffIndex(0);
+  }, [diffNodes.length, activeDiffIndex, setActiveDiffIndex]);
 
-  const runComparison = useCallback(
-    async (overrideMap: Record<string, string>, persist: boolean) => {
-      const leftError = findJsonError(leftInput);
-      const rightError = findJsonError(rightInput);
-
-      if (!leftInput.trim() || !rightInput.trim()) {
-        setError('Paste a JSON document into both inputs, then press Compare.');
-        return;
-      }
-      if (leftError || rightError) {
-        // The per-editor banner already points at the line and column.
-        setError('Fix the JSON syntax errors above before comparing.');
-        return;
-      }
-
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await compareDiff({
-          left: JSON.parse(leftInput),
-          right: JSON.parse(rightInput),
-          overrides: overrideMap,
-          left_label: leftLabel,
-          right_label: rightLabel,
-          left_raw: leftInput,
-          right_raw: rightInput,
-          save_to_history: persist,
-        });
-        setDiffTree(res.diff_tree);
-        setActiveDiffIndex(0);
-      } catch (err) {
-        setError(describeError(err, 'Could not reach the Parallax backend on port 8787.'));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [leftInput, rightInput, leftLabel, rightLabel]
-  );
-
-  // Restore a saved Quick JSON comparison from History. The diff cannot be
-  // computed in this pass because the inputs are still being committed, so the
-  // work is deferred to the effect below via a local flag — the `restore` prop
-  // itself is cleared immediately and cannot carry that signal.
-  const [pendingRestoreDiff, setPendingRestoreDiff] = useState(false);
-
-  // Held in a ref so a new callback identity from the parent cannot re-trigger
-  // the restore.
-  const onRestoreConsumedRef = useRef(onRestoreConsumed);
-  onRestoreConsumedRef.current = onRestoreConsumed;
-
-  useEffect(() => {
-    if (!restore) return;
-    setLeftInput(restore.leftJson);
-    setRightInput(restore.rightJson);
-    setLeftLabel(restore.leftLabel);
-    setRightLabel(restore.rightLabel);
-    replaceKeyOverrides(restore.overrides);
-    setDiffTree(null);
-    setError(null);
-    setPendingRestoreDiff(true);
-    onRestoreConsumedRef.current?.();
-  }, [restore, replaceKeyOverrides]);
-
-  useEffect(() => {
-    if (!pendingRestoreDiff || !leftInput.trim() || !rightInput.trim()) return;
-    setPendingRestoreDiff(false);
-    // Restoring re-diffs an existing run; it must not add a history entry.
-    void runComparison(keyOverrides, false);
-  }, [pendingRestoreDiff, leftInput, rightInput, keyOverrides, runComparison]);
-
-  const handleFormat = () => {
-    try {
-      if (leftInput.trim()) setLeftInput(JSON.stringify(JSON.parse(leftInput), null, 2));
-    } catch {
-      /* the editor banner already reports the parse error */
-    }
-    try {
-      if (rightInput.trim()) setRightInput(JSON.stringify(JSON.parse(rightInput), null, 2));
-    } catch {
-      /* ditto */
-    }
-  };
-
-  // Changing the array strategy re-diffs the same documents; it should not add
-  // another history entry for what is one comparison.
+  // Changing the array strategy re-diffs without a second history entry.
   const handleOverrideKey = (path: string, overrideKey: string) => {
     const next = { ...keyOverrides, [path]: overrideKey };
     setKeyOverride(path, overrideKey);
@@ -152,11 +60,11 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
 
   const step = (delta: number) => {
     if (diffNodes.length === 0) return;
-    setActiveDiffIndex((i) => (i + delta + diffNodes.length) % diffNodes.length);
+    setActiveDiffIndex((activeDiffIndex + delta + diffNodes.length) % diffNodes.length);
   };
 
   const modeButton = (
-    id: ViewMode,
+    id: typeof viewMode,
     label: string,
     Icon: React.ComponentType<{ className?: string }>
   ) => (
@@ -173,6 +81,56 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     </button>
   );
 
+  const editors = (
+    <div className="flex flex-1 min-h-0 bg-surface">
+      <JsonCodeEditor
+        label={leftLabel}
+        value={leftInput}
+        onChange={setLeftInput}
+        onSaveLabel={setLeftLabel}
+        badgeColor="bg-error"
+        placeholder="Paste the first JSON document here…"
+      />
+      <JsonCodeEditor
+        label={rightLabel}
+        value={rightInput}
+        onChange={setRightInput}
+        onSaveLabel={setRightLabel}
+        badgeColor="bg-primary"
+        placeholder="Paste the second JSON document here…"
+      />
+    </div>
+  );
+
+  const diffArea = (
+    <div className="flex flex-col flex-1 min-h-0">
+      <div className="h-7 bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-panel-padding text-[11px] font-mono text-on-surface-variant select-none shrink-0">
+        <button
+          onClick={() => setShowInputPanel(!showInputPanel)}
+          className="hover:text-on-surface flex items-center gap-1 font-body-md font-medium"
+        >
+          {showInputPanel ? '▲ Hide JSON Editors' : '▼ Show JSON Editors'}
+        </button>
+        <span className="text-on-surface-variant/70 truncate">
+          Shared Rust diff engine &bull; {leftLabel} vs {rightLabel}
+        </span>
+      </div>
+      <DiffViewer
+        leftLabel={leftLabel}
+        rightLabel={rightLabel}
+        diffTree={diffTree}
+        scopeId={SCOPE}
+        onOverrideKey={handleOverrideKey}
+        onPrevDiff={() => step(-1)}
+        onNextDiff={() => step(1)}
+        activeDiffIndex={activeDiffIndex}
+        activeDiffId={activeDiffId}
+        totalDiffs={diffNodes.length}
+        emptyMessage="Paste two JSON documents above and press Compare."
+      />
+    </div>
+  );
+
   return (
     <main className="flex-1 flex flex-col bg-surface min-w-0 h-full overflow-hidden text-on-surface">
       <div className="bg-surface-dim border-b border-outline-variant flex items-center justify-between px-panel-padding h-12 w-full shrink-0 select-none gap-md">
@@ -187,7 +145,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
 
         <div className="flex items-center gap-sm">
           <button
-            onClick={handleFormat}
+            onClick={formatBoth}
             title="Format both JSON documents"
             className="px-2.5 py-1.5 bg-surface-container border border-outline-variant rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md flex items-center gap-1.5"
           >
@@ -224,59 +182,24 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
       )}
 
       <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
-        {(viewMode === 'json' || (viewMode === 'split' && showInputPanel)) && (
-          <div
-            className={`flex border-b border-outline-variant bg-surface min-h-0 ${
-              viewMode === 'split' ? 'h-72 shrink-0' : 'flex-1'
-            }`}
-          >
-            <JsonCodeEditor
-              label={leftLabel}
-              value={leftInput}
-              onChange={setLeftInput}
-              onSaveLabel={setLeftLabel}
-              badgeColor="bg-error"
-              placeholder="Paste the first JSON document here…"
-            />
-            <JsonCodeEditor
-              label={rightLabel}
-              value={rightInput}
-              onChange={setRightInput}
-              onSaveLabel={setRightLabel}
-              badgeColor="bg-primary"
-              placeholder="Paste the second JSON document here…"
-            />
-          </div>
-        )}
-
-        {viewMode === 'split' && (
-          <div className="h-7 bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-panel-padding text-[11px] font-mono text-on-surface-variant select-none shrink-0">
-            <button
-              onClick={() => setShowInputPanel((v) => !v)}
-              className="hover:text-on-surface flex items-center gap-1 font-body-md font-medium"
+        {viewMode === 'json' && editors}
+        {viewMode === 'tree' && diffArea}
+        {viewMode === 'split' &&
+          (showInputPanel ? (
+            <SplitPane
+              direction="vertical"
+              storageKey="quickCompare.editorsDiff"
+              defaultFraction={0.42}
+              minFraction={0.15}
+              maxFraction={0.85}
+              className="flex-1"
             >
-              {showInputPanel ? '▲ Hide JSON Editors' : '▼ Show JSON Editors'}
-            </button>
-            <span className="text-on-surface-variant/70 truncate">
-              Shared Rust diff engine &bull; {leftLabel} vs {rightLabel}
-            </span>
-          </div>
-        )}
-
-        {(viewMode === 'tree' || viewMode === 'split') && (
-          <DiffViewer
-            leftLabel={leftLabel}
-            rightLabel={rightLabel}
-            diffTree={diffTree}
-            onOverrideKey={handleOverrideKey}
-            onPrevDiff={() => step(-1)}
-            onNextDiff={() => step(1)}
-            activeDiffIndex={activeDiffIndex}
-            activeDiffId={activeDiffId}
-            totalDiffs={diffNodes.length}
-            emptyMessage="Paste two JSON documents above and press Compare."
-          />
-        )}
+              {editors}
+              {diffArea}
+            </SplitPane>
+          ) : (
+            diffArea
+          ))}
       </div>
     </main>
   );

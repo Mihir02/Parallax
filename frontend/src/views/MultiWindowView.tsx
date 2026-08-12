@@ -1,355 +1,303 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { RequestEditor } from '../features/request-editor/RequestEditor';
-import { DiffViewer } from '../features/comparison/DiffViewer';
+import { PairComparisonPanel } from '../features/multi-window/PairComparisonPanel';
+import { SplitPane, useDragResize } from '../components/common/SplitPane';
+import {
+  MAX_WINDOWS,
+  pairKeyOf,
+  useMultiWindowStore,
+} from '../stores/useMultiWindowStore';
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
-import { useComparisonStore } from '../stores/useComparisonStore';
-import { compareDiff, compareRequests, describeError, executeRequest } from '../api/client';
-import { collectDiffNodes } from '../features/comparison/diffNavigation';
-import { DiffNode } from '../types/diff';
-import { ExecutedResponse, RequestSpec, createRequestSpec } from '../types/request';
-import { AlertTriangle, GitCompareArrows, RefreshCw } from 'lucide-react';
+import { useCollectionStore } from '../stores/useCollectionStore';
+import { specFromEndpoint } from '../features/collections/endpointSpec';
+import { GitCompareArrows, Plus, RefreshCw, X } from 'lucide-react';
 
-type Side = 'left' | 'right';
+/** Accent colors cycled across windows so sides stay tellable-apart. */
+const ACCENTS = ['bg-error', 'bg-primary', 'bg-tertiary', 'bg-secondary'];
+const LABEL_TEXT = ['text-error', 'text-primary', 'text-tertiary', 'text-secondary'];
 
-const errorResponse = (request: RequestSpec, message: string): ExecutedResponse => ({
-  status: 0,
-  status_text: '',
-  time_ms: 0,
-  size_bytes: 0,
-  content_type: '',
-  headers: [],
-  body: '',
-  error: message,
-  resolved_url: request.url,
-  method: request.method,
-});
-
-export interface MultiWindowRestoreState {
-  left: RequestSpec;
-  right: RequestSpec;
-  leftLabel: string;
-  rightLabel: string;
-  overrides: Record<string, string>;
-  /** Responses captured when the comparison was originally run. */
-  saved: {
-    leftBody: string;
-    rightBody: string;
-    leftStatus: number;
-    rightStatus: number;
-    leftTimeMs: number;
-    rightTimeMs: number;
-    method: string;
-    path: string;
-  };
-}
-
-interface MultiWindowViewProps {
-  restore?: MultiWindowRestoreState | null;
-  onRestoreConsumed?: () => void;
-}
+const DEFAULT_LABEL = /^Request [A-Z]$/;
 
 /**
- * Two independent request editors sharing one Compare action. Both sides execute
- * for real through Rust and the responses go through the same semantic diff
- * engine Quick JSON Compare uses.
+ * N request windows side by side (2–4), a compare button floating on the
+ * boundary between every adjacent pair, and a stack of collapsible comparison
+ * panels below. All state lives in useMultiWindowStore and survives screen
+ * switches.
  */
-export const MultiWindowView: React.FC<MultiWindowViewProps> = ({
-  restore,
-  onRestoreConsumed,
-}) => {
+export const MultiWindowView: React.FC = () => {
   const { environments, load: loadEnvironments, defaultEnvironmentId } = useEnvironmentStore();
-  const { keyOverrides, setKeyOverride, replaceKeyOverrides } = useComparisonStore();
+  const collections = useCollectionStore((s) => s.collections);
+  const loadCollections = useCollectionStore((s) => s.load);
 
-  const [left, setLeft] = useState<RequestSpec>(() => createRequestSpec());
-  const [right, setRight] = useState<RequestSpec>(() => createRequestSpec());
-  const [leftLabel, setLeftLabel] = useState('Request A');
-  const [rightLabel, setRightLabel] = useState('Request B');
+  const windows = useMultiWindowStore((s) => s.windows);
+  const pairs = useMultiWindowStore((s) => s.pairs);
+  const addWindow = useMultiWindowStore((s) => s.addWindow);
+  const closeWindow = useMultiWindowStore((s) => s.closeWindow);
+  const updateRequest = useMultiWindowStore((s) => s.updateRequest);
+  const setLabel = useMultiWindowStore((s) => s.setLabel);
+  const setEnvironmentSeeded = useMultiWindowStore((s) => s.setEnvironmentSeeded);
+  const sendOne = useMultiWindowStore((s) => s.sendOne);
+  const comparePair = useMultiWindowStore((s) => s.comparePair);
+  const setWidthFractions = useMultiWindowStore((s) => s.setWidthFractions);
 
-  const [leftResponse, setLeftResponse] = useState<ExecutedResponse | null>(null);
-  const [rightResponse, setRightResponse] = useState<ExecutedResponse | null>(null);
-  const [leftRunning, setLeftRunning] = useState(false);
-  const [rightRunning, setRightRunning] = useState(false);
-
-  const [diffTree, setDiffTree] = useState<DiffNode | null>(null);
-  const [diffError, setDiffError] = useState<string | null>(null);
-  const [comparing, setComparing] = useState(false);
-  const [activeDiffIndex, setActiveDiffIndex] = useState(0);
-
-  useEffect(() => {
-    loadEnvironments();
-  }, [loadEnvironments]);
-
-  // Seed both sides with the default environment on first load.
-  useEffect(() => {
-    if (environments.length === 0) return;
-    const id = defaultEnvironmentId();
-    setLeft((p) => (p.environment_id === null ? { ...p, environment_id: id } : p));
-    setRight((p) => (p.environment_id === null ? { ...p, environment_id: id } : p));
-  }, [environments, defaultEnvironmentId]);
-
-  /**
-   * Restore a saved API comparison. The responses stored with the run are
-   * replayed and re-diffed rather than re-issuing the live calls: restoring
-   * history should show what was recorded, not silently hit third-party APIs.
-   * Press Compare to execute both sides again.
-   */
-  // Held in a ref so a new callback identity from the parent cannot re-trigger
-  // (and thereby cancel) the restore below.
-  const onRestoreConsumedRef = useRef(onRestoreConsumed);
-  onRestoreConsumedRef.current = onRestoreConsumed;
-
-  const [pendingReplay, setPendingReplay] = useState<MultiWindowRestoreState | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!restore) return;
-    const { saved } = restore;
+    void loadEnvironments();
+    void loadCollections();
+  }, [loadEnvironments, loadCollections]);
 
-    setLeft(restore.left);
-    setRight(restore.right);
-    setLeftLabel(restore.leftLabel);
-    setRightLabel(restore.rightLabel);
-    replaceKeyOverrides(restore.overrides);
-
-    const replay = (body: string, status: number, timeMs: number): ExecutedResponse => ({
-      status,
-      status_text: '',
-      time_ms: timeMs,
-      size_bytes: body.length,
-      content_type: 'application/json',
-      headers: [],
-      body,
-      error: null,
-      resolved_url: saved.path,
-      method: saved.method,
-    });
-
-    setLeftResponse(replay(saved.leftBody, saved.leftStatus, saved.leftTimeMs));
-    setRightResponse(replay(saved.rightBody, saved.rightStatus, saved.rightTimeMs));
-    setDiffTree(null);
-    setDiffError(null);
-    setActiveDiffIndex(0);
-    // Hand the replay to local state before consuming the prop: the prop is
-    // cleared synchronously, and an effect keyed on it would abort mid-flight.
-    setPendingReplay(restore);
-    onRestoreConsumedRef.current?.();
-  }, [restore, replaceKeyOverrides]);
-
-  // Re-diff the stored responses through the shared engine. `pendingReplay` is
-  // deliberately left set: clearing it here would change this effect's own
-  // dependency and run the cleanup, aborting the request in flight. Each
-  // restore supplies a fresh object, so a repeat restore still re-triggers.
   useEffect(() => {
-    if (!pendingReplay) return;
-    const replay = pendingReplay;
+    if (environments.length > 0) setEnvironmentSeeded(defaultEnvironmentId());
+  }, [environments, defaultEnvironmentId, setEnvironmentSeeded]);
 
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await compareDiff({
-          left: JSON.parse(replay.saved.leftBody),
-          right: JSON.parse(replay.saved.rightBody),
-          overrides: replay.overrides,
-          left_label: replay.leftLabel,
-          right_label: replay.rightLabel,
-          save_to_history: false,
-        });
-        if (!cancelled) setDiffTree(res.diff_tree);
-      } catch (err) {
-        if (!cancelled) {
-          setDiffError(
-            describeError(err, 'The stored responses could not be diffed. Press Compare to re-run.')
-          );
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [pendingReplay]);
+  const pairList = Object.values(pairs);
+  const anyComparing = pairList.some((p) => p.comparing);
 
-  const sendOne = async (side: Side) => {
-    const request = side === 'left' ? left : right;
-    const setRunning = side === 'left' ? setLeftRunning : setRightRunning;
-    const setResponse = side === 'left' ? setLeftResponse : setRightResponse;
+  /** Load a saved collection request into a window. */
+  const loadEndpointInto = (windowId: string, ref: string) => {
+    const [collectionId, endpointIdRaw] = ref.split(':');
+    const collection = collections.find((c) => c.id === collectionId);
+    const endpoint = collection?.endpoints.find((e) => e.id === Number(endpointIdRaw));
+    const win = windows.find((w) => w.id === windowId);
+    if (!collection || !endpoint || !win) return;
 
-    setRunning(true);
-    try {
-      const result = await executeRequest(request);
-      setResponse(result.response);
-    } catch (err) {
-      setResponse(
-        errorResponse(request, describeError(err, 'Could not reach the Parallax backend.'))
-      );
-    } finally {
-      setRunning(false);
-    }
+    const spec = specFromEndpoint(
+      endpoint,
+      win.request.environment_id ?? defaultEnvironmentId()
+    );
+    updateRequest(windowId, spec);
+    // Adopt the request's name unless the user already renamed the window.
+    if (DEFAULT_LABEL.test(win.label)) setLabel(windowId, endpoint.name || win.label);
   };
 
-  const runCompare = useCallback(
-    async (overrides: Record<string, string>, persist: boolean) => {
-      setComparing(true);
-      setLeftRunning(true);
-      setRightRunning(true);
-      try {
-        const result = await compareRequests({
-          left,
-          right,
-          left_label: leftLabel,
-          right_label: rightLabel,
-          overrides,
-          save_to_history: persist,
-        });
-        setLeftResponse(result.left);
-        setRightResponse(result.right);
-        setDiffTree(result.diff_tree);
-        setDiffError(result.diff_error);
-        setActiveDiffIndex(0);
-      } catch (err) {
-        const message = describeError(err, 'Could not reach the Parallax backend.');
-        setLeftResponse(errorResponse(left, message));
-        setRightResponse(errorResponse(right, message));
-        setDiffTree(null);
-        setDiffError(message);
-      } finally {
-        setComparing(false);
-        setLeftRunning(false);
-        setRightRunning(false);
-      }
-    },
-    [left, right, leftLabel, rightLabel]
-  );
+  /** Drag handler for the boundary between windows[i] and windows[i+1]. */
+  const makeBoundaryResize = (leftIndex: number) => (clientX: number) => {
+    const rect = rowRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    const left = windows[leftIndex];
+    const right = windows[leftIndex + 1];
+    if (!left || !right) return;
 
-  // Changing the array strategy re-runs both requests through the diff engine
-  // but must not create a second history entry for the same investigation.
-  const handleOverrideKey = (path: string, overrideKey: string) => {
-    const next = { ...keyOverrides, [path]: overrideKey };
-    setKeyOverride(path, overrideKey);
-    void runCompare(next, false);
+    const before = windows.slice(0, leftIndex).reduce((s, w) => s + w.widthFraction, 0);
+    const pairTotal = left.widthFraction + right.widthFraction;
+    const pointerFraction = (clientX - rect.left) / rect.width;
+    const leftShare = Math.min(pairTotal - 0.12, Math.max(0.12, pointerFraction - before));
+    setWidthFractions({ [left.id]: leftShare, [right.id]: pairTotal - leftShare });
   };
 
-  const diffNodes = collectDiffNodes(diffTree);
-  const bothReady = Boolean(left.url.trim() && right.url.trim());
-
-  const labelInput = (value: string, onCommit: (v: string) => void, colorClass: string) => (
-    <input
-      value={value}
-      onChange={(e) => onCommit(e.target.value)}
-      aria-label="Comparison side label"
-      className={`bg-transparent border border-transparent hover:border-outline-variant focus:border-primary rounded px-1.5 py-0.5 font-label-md text-label-md font-bold outline-none w-40 ${colorClass}`}
-    />
-  );
+  const hasEndpoints = collections.some((c) => c.endpoints.length > 0);
 
   return (
-    <main className="flex-1 flex min-w-0 h-full overflow-hidden bg-surface">
-      {/* Request A */}
-      <section className="flex-1 flex flex-col min-w-0 border-r border-outline-variant">
-        <header className="h-8 flex justify-between items-center px-panel-padding border-b border-outline-variant bg-surface-container-low select-none shrink-0">
-          <div className="flex items-center gap-2 text-on-surface">
-            <span className="material-symbols-outlined text-[14px]">view_sidebar</span>
-            {labelInput(leftLabel, setLeftLabel, 'text-error')}
-          </div>
-        </header>
-        <RequestEditor
-          request={left}
-          onChange={setLeft}
-          environments={environments}
-          response={leftResponse}
-          running={leftRunning}
-          onSend={() => sendOne('left')}
-          compact
-          accentClass="bg-error"
-        />
-      </section>
-
-      {/* Compare rail */}
-      <div className="w-14 shrink-0 flex flex-col items-center justify-center gap-3 border-r border-outline-variant bg-surface-container-lowest select-none">
-        <button
-          onClick={() => void runCompare(keyOverrides, true)}
-          disabled={comparing || !bothReady}
-          title={
-            bothReady
-              ? 'Execute both requests and diff their responses'
-              : 'Enter a URL on both sides first'
-          }
-          className="w-11 h-24 rounded bg-secondary-container text-on-secondary-container hover:brightness-125 disabled:opacity-40 disabled:hover:brightness-100 transition-all flex flex-col items-center justify-center gap-1.5 border border-outline-variant"
-        >
-          {comparing ? (
-            <RefreshCw className="w-4 h-4 animate-spin" />
-          ) : (
-            <GitCompareArrows className="w-4 h-4" />
-          )}
-          <span
-            className="font-label-md text-label-md font-bold tracking-wider"
-            style={{ writingMode: 'vertical-rl' }}
-          >
-            COMPARE
+    <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-surface">
+      {/* Toolbar */}
+      <div className="h-8 flex items-center justify-between px-panel-padding border-b border-outline-variant bg-surface-container-low select-none shrink-0">
+        <div className="flex items-center gap-2 font-label-md text-label-md text-on-surface">
+          <GitCompareArrows className="w-3.5 h-3.5 text-secondary" />
+          Multi-Window Comparison
+          <span className="text-on-surface-variant">
+            · {windows.length} {windows.length === 1 ? 'window' : 'windows'}
           </span>
+          {anyComparing && <RefreshCw className="w-3 h-3 animate-spin text-secondary" />}
+        </div>
+        <button
+          onClick={addWindow}
+          disabled={windows.length >= MAX_WINDOWS}
+          title={
+            windows.length >= MAX_WINDOWS
+              ? `Up to ${MAX_WINDOWS} windows`
+              : 'Add another request window'
+          }
+          className="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md disabled:opacity-40"
+        >
+          <Plus className="w-3 h-3" /> Add window
         </button>
       </div>
 
-      {/* Request B */}
-      <section className="flex-1 flex flex-col min-w-0 border-r border-outline-variant">
-        <header className="h-8 flex justify-between items-center px-panel-padding border-b border-outline-variant bg-surface-container-low select-none shrink-0">
-          <div className="flex items-center gap-2 text-on-surface">
-            <span className="material-symbols-outlined text-[14px]">view_sidebar</span>
-            {labelInput(rightLabel, setRightLabel, 'text-primary')}
-          </div>
-        </header>
-        <RequestEditor
-          request={right}
-          onChange={setRight}
-          environments={environments}
-          response={rightResponse}
-          running={rightRunning}
-          onSend={() => sendOne('right')}
-          compact
-          accentClass="bg-primary"
-        />
-      </section>
+      <SplitPane
+        direction="vertical"
+        storageKey="multiWindow.rows"
+        defaultFraction={pairList.length > 0 ? 0.55 : 0.9}
+        minFraction={0.15}
+        maxFraction={0.9}
+        className="flex-1"
+      >
+        {/* Window row */}
+        <div ref={rowRef} className="flex flex-row min-h-0 h-full">
+          {windows.map((win, i) => (
+            <React.Fragment key={win.id}>
+              <section
+                className="flex flex-col min-w-0 min-h-0"
+                style={{
+                  flexBasis: `${win.widthFraction * 100}%`,
+                  flexGrow: 0,
+                  flexShrink: 1,
+                }}
+              >
+                <header className="h-8 flex justify-between items-center px-sm border-b border-outline-variant bg-surface-container-low select-none shrink-0 gap-1">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <span className="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0">
+                      view_sidebar
+                    </span>
+                    <input
+                      value={win.label}
+                      onChange={(e) => setLabel(win.id, e.target.value)}
+                      aria-label="Window label"
+                      className={`bg-transparent border border-transparent hover:border-outline-variant focus:border-primary rounded px-1 py-0.5 font-label-md text-label-md font-bold outline-none w-full min-w-0 ${
+                        LABEL_TEXT[i % LABEL_TEXT.length]
+                      }`}
+                    />
+                  </div>
 
-      {/* Semantic Diff */}
-      <section className="w-[38%] min-w-[340px] shrink-0 flex flex-col bg-surface">
-        <header className="h-8 flex justify-between items-center px-panel-padding border-b border-outline-variant bg-surface-container-low select-none shrink-0">
-          <div className="flex items-center gap-2 text-on-surface font-label-md text-label-md">
-            <span className="material-symbols-outlined text-[14px]">difference</span>
-            Semantic Diff
-          </div>
-          <button
-            onClick={() => void runCompare(keyOverrides, false)}
-            disabled={comparing || !bothReady}
-            title="Re-run both requests and refresh the diff"
-            className="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md disabled:opacity-40"
-          >
-            <RefreshCw className={`w-3 h-3 ${comparing ? 'animate-spin' : ''}`} />
-            Refresh Diff
-          </button>
-        </header>
+                  {/* Load a saved request from a collection */}
+                  {hasEndpoints && (
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) loadEndpointInto(win.id, e.target.value);
+                      }}
+                      title="Load a saved request from a collection"
+                      aria-label="Load from collection"
+                      className="bg-surface-dim border border-outline-variant rounded text-on-surface-variant font-code-sm text-[11px] px-1 py-0.5 outline-none cursor-pointer max-w-[130px] shrink-0 hover:border-outline"
+                    >
+                      <option value="">Load…</option>
+                      {collections.map((c) => (
+                        <optgroup key={c.id} label={c.name}>
+                          {c.endpoints.map((ep) => (
+                            <option key={ep.id} value={`${c.id}:${ep.id}`}>
+                              {ep.method} {ep.name || ep.path}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  )}
 
-        {diffError && (
-          <div className="px-panel-padding py-2 border-b border-outline-variant bg-error-container/20 text-error flex items-start gap-2 text-xs shrink-0">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span className="break-words select-text">{diffError}</span>
-          </div>
-        )}
+                  {windows.length > 2 && (
+                    <button
+                      onClick={() => closeWindow(win.id)}
+                      title="Close this window"
+                      aria-label={`Close ${win.label}`}
+                      className="text-on-surface-variant hover:text-error transition-colors shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </header>
 
-        <DiffViewer
-          leftLabel={leftLabel}
-          rightLabel={rightLabel}
-          diffTree={diffTree}
-          onOverrideKey={handleOverrideKey}
-          onPrevDiff={() =>
-            setActiveDiffIndex((i) => (i > 0 ? i - 1 : Math.max(diffNodes.length - 1, 0)))
-          }
-          onNextDiff={() =>
-            setActiveDiffIndex((i) => (i < diffNodes.length - 1 ? i + 1 : 0))
-          }
-          activeDiffIndex={activeDiffIndex}
-          activeDiffId={diffNodes[activeDiffIndex]?.id}
-          totalDiffs={diffNodes.length}
-          emptyMessage="Configure both requests, then press Compare."
-          stacked
-        />
-      </section>
+                <RequestEditor
+                  request={win.request}
+                  onChange={(next) => updateRequest(win.id, next)}
+                  environments={environments}
+                  response={win.response}
+                  running={win.running}
+                  onSend={() => void sendOne(win.id)}
+                  compact
+                  accentClass={ACCENTS[i % ACCENTS.length]}
+                />
+              </section>
+
+              {/* Boundary between adjacent windows: thin drag strip with a
+                  floating compare button popping over both sides. */}
+              {i < windows.length - 1 && (
+                <WindowBoundary
+                  leftLabel={win.label}
+                  rightLabel={windows[i + 1].label}
+                  comparing={Boolean(pairs[pairKeyOf(win.id, windows[i + 1].id)]?.comparing)}
+                  disabled={!win.request.url.trim() || !windows[i + 1].request.url.trim()}
+                  onCompare={() => void comparePair(win.id, windows[i + 1].id, true)}
+                  onResize={makeBoundaryResize(i)}
+                />
+              )}
+            </React.Fragment>
+          ))}
+        </div>
+
+        {/* Comparison panels area */}
+        <div className="flex flex-col gap-sm p-sm overflow-y-auto min-h-0 h-full bg-surface-dim">
+          {pairList.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center flex-col gap-2 text-on-surface-variant font-mono text-xs text-center p-4">
+              <GitCompareArrows className="w-5 h-5 text-secondary opacity-60" />
+              <span>
+                Configure the windows above, then press the compare button between two of them.
+                <br />
+                Each compared pair gets its own collapsible panel here.
+              </span>
+            </div>
+          ) : (
+            pairList.map((pair) => (
+              <PairComparisonPanel
+                key={pairKeyOf(pair.leftWindowId, pair.rightWindowId)}
+                pair={pair}
+              />
+            ))
+          )}
+        </div>
+      </SplitPane>
     </main>
+  );
+};
+
+interface WindowBoundaryProps {
+  leftLabel: string;
+  rightLabel: string;
+  comparing: boolean;
+  disabled: boolean;
+  onCompare: () => void;
+  onResize: (clientX: number) => void;
+}
+
+/**
+ * The boundary between two adjacent windows: a thin drag handle for resizing,
+ * with a round compare button floating on top of the seam. Click and drag are
+ * separate elements, so neither gesture can misfire the other.
+ */
+const WindowBoundary: React.FC<WindowBoundaryProps> = ({
+  leftLabel,
+  rightLabel,
+  comparing,
+  disabled,
+  onCompare,
+  onResize,
+}) => {
+  const drag = useDragResize((clientX) => onResize(clientX));
+
+  return (
+    <div className="relative w-[7px] shrink-0 z-10" style={{ touchAction: 'none' }}>
+      {/* Drag strip */}
+      <div
+        {...drag}
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize the windows"
+        className="absolute inset-0 cursor-col-resize bg-outline-variant/60 hover:bg-primary/70 active:bg-primary transition-colors"
+      />
+
+      {/* Floating compare button, popping over both windows */}
+      <button
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => {
+          if (!disabled && !comparing) onCompare();
+        }}
+        disabled={disabled || comparing}
+        title={
+          disabled
+            ? 'Enter a URL in both windows first'
+            : `Compare ${leftLabel} with ${rightLabel}`
+        }
+        aria-label={`Compare ${leftLabel} with ${rightLabel}`}
+        className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full border shadow-lg flex items-center justify-center transition-all ${
+          disabled
+            ? 'bg-surface-container border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
+            : 'bg-secondary-container text-on-secondary-container border-outline hover:scale-110 hover:brightness-125 cursor-pointer'
+        }`}
+      >
+        {comparing ? (
+          <RefreshCw className="w-4 h-4 animate-spin" />
+        ) : (
+          <GitCompareArrows className="w-4 h-4" />
+        )}
+      </button>
+    </div>
   );
 };

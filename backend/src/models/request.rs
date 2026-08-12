@@ -118,6 +118,9 @@ impl Default for RequestSpec {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ExecuteRequestPayload {
     pub request: RequestSpec,
+    /// Where the send originated ("editor" | "multi_window"), for the request log.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -15,6 +15,7 @@ import {
 
 interface DiffFilterBarProps {
   diffTree: DiffNode | null;
+  scopeId: string;
   onPrevDiff?: () => void;
   onNextDiff?: () => void;
   activeDiffIndex?: number;
@@ -36,12 +37,14 @@ const FILTERS: {
 
 export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
   diffTree,
+  scopeId,
   onPrevDiff,
   onNextDiff,
   activeDiffIndex = 0,
   totalDiffs = 0,
 }) => {
-  const { filter, setFilter } = useComparisonStore();
+  const filter = useComparisonStore((s) => s.filters[scopeId] ?? 'all');
+  const setScopedFilter = useComparisonStore((s) => s.setFilter);
 
   const agg = diffTree?.agg ?? { added: 0, removed: 0, modified: 0, structural: 0 };
   const totalChanges = agg.added + agg.removed + agg.modified + agg.structural;
@@ -62,7 +65,7 @@ export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
           return (
             <button
               key={id}
-              onClick={() => setFilter(id)}
+              onClick={() => setScopedFilter(scopeId, id)}
               aria-pressed={isActive}
               title={`Show ${label.toLowerCase()}`}
               className={`text-xs px-2 py-1 rounded border flex items-center gap-1.5 transition-colors ${

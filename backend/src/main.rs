@@ -12,6 +12,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let cfg = Config::from_env();
+    tracing::info!("SQLite database: {}", cfg.db_path);
+    println!("SQLite database → {}", cfg.db_path);
     let db = Db::open(&cfg.db_path)?;
 
     let router = api::create_router(db);

@@ -10,13 +10,14 @@ Parallax is an API development platform designed to analyze, diff, and compare A
 
 | Feature | Status | Description |
 | :--- | :---: | :--- |
-| **API Request Editor** | 🟢 **Operational** | Real HTTP execution through Rust: method, URL, environment, params, headers, auth (Bearer / Basic / API key), raw body, plus status, latency, size and response headers. |
+| **API Request Editor** | 🟢 **Operational** | Multi-tab editor with real HTTP execution through Rust: method, URL, environment, params, headers, auth (Bearer / Basic / API key), raw body, plus status, latency, size and response headers. Requests can be saved into collections (Save / Save As / delete) with dirty-state tabs. |
 | **Quick JSON Compare** | 🟢 **Operational** | Semantic JSON diff powered by Rust. Renamable inputs, line numbers, syntax highlighting, collapsible blocks, parse errors with line/column, array-matching strategies, diff filters and difference navigation. |
-| **Multi-Window Compare**| 🟢 **Operational** | Two independent request editors sharing one Compare action. Both sides execute for real and their responses go through the same semantic diff engine as Quick JSON Compare. |
-| **Comparison History** | 🟢 **Operational** | SQLite-backed history for both comparison types, with click-to-restore of inputs, labels, array-matching overrides, and (for API runs) the request definitions and recorded responses. |
-| **Environment Manager** | 🟢 **Operational** | Full CRUD over environments, base URLs and variables, with `{{variable}}` interpolation applied by Rust across URL, params, headers, auth and body. |
-| **Collections** | 🟢 **Operational** | Postman v2.x import parsed by Rust and persisted to SQLite; the sidebar tree loads a request straight into the editor. |
-| **Workspace Dashboard** | 🟢 **Operational** | Divergence rate, comparison counts, average latency and change breakdown, all computed from persisted runs. |
+| **Multi-Window Compare**| 🟢 **Operational** | 2–4 request windows side by side with a COMPARE rail between every adjacent pair. Each compared pair gets its own collapsible panel: summary cards (status / time / size / URL) over the shared semantic diff, with independent filters and array strategies per pair. |
+| **History** | 🟢 **Operational** | Two SQLite-backed logs: **Comparisons** (Quick JSON + API pairs, click-to-restore) and **Requests** (every executed send with status/latency/size/env; click opens an Editor tab replaying the recorded response — nothing re-fires). |
+| **Environment Manager** | 🟢 **Operational** | Full CRUD plus **Postman environment import** (file or pasted JSON; `type: "secret"` variables are flagged and masked). `{{variable}}` interpolation applied by Rust across URL, params, headers, auth and body. |
+| **Collections** | 🟢 **Operational** | Postman v2.x import, create-from-UI, and per-request save/update/delete — all persisted to SQLite; the sidebar tree focuses the request's editor tab. |
+| **Workspace Dashboard** | 🟢 **Operational** | Requests sent, success rate, avg/p95 latency, top endpoints, divergence rate, change breakdown, and a merged recent-activity feed — all computed from persisted runs. |
+| **Layout** | 🟢 **Operational** | No top bar — all navigation lives in a resizable, collapsible left sidebar. Editors, response panes and comparison areas are drag-resizable, and every input survives switching screens. |
 
 > Every number and list in the UI comes from the Rust backend or SQLite. There is no mock or demo data in any workflow.
 
@@ -164,16 +165,19 @@ The Rust backend exposes the following REST API endpoints at `http://127.0.0.1:8
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
 | `/healthz` | `GET` | Server health check |
-| `/api/request/execute` | `POST` | Executes one request (resolves environment, variables, params, auth, body) |
+| `/api/request/execute` | `POST` | Executes one request (resolves environment, variables, params, auth, body) and logs it to the request history |
 | `/api/compare/requests` | `POST` | Executes two requests concurrently, diffs them, and records the run |
 | `/api/diff/compare` | `POST` | The shared semantic diff engine; optionally persists the run |
-| `/api/collections` | `GET` | Lists imported collections |
+| `/api/collections` | `GET` / `POST` | Lists / creates collections |
 | `/api/collections/import` | `POST` | Parses and stores a Postman v2.x collection |
-| `/api/collections/:id` | `DELETE` | Removes a collection |
+| `/api/collections/:id` | `PUT` / `DELETE` | Replaces / removes a collection |
 | `/api/environments` | `GET` / `POST` | Lists / creates environments |
+| `/api/environments/import` | `POST` | Imports a Postman environment export (or Parallax's own shape) |
 | `/api/environments/:id` | `PUT` / `DELETE` | Updates / deletes an environment |
 | `/api/history` | `GET` / `POST` | Lists / records comparison runs |
 | `/api/history/:id` | `GET` / `DELETE` | Fetches a run for restore / deletes it |
+| `/api/request-history` | `GET` | Lists executed requests (summaries; bodies stay server-side) |
+| `/api/request-history/:id` | `GET` / `DELETE` | Fetches a recorded request+response for replay / deletes it |
 
 ---
 

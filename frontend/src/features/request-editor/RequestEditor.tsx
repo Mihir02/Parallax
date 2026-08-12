@@ -10,6 +10,8 @@ import { EnvironmentEntity } from '../../types/environment';
 import { KeyValueTable } from './KeyValueTable';
 import { AuthPanel } from './AuthPanel';
 import { ResponsePane } from './ResponsePane';
+import { SplitPane } from '../../components/common/SplitPane';
+import { methodClass } from './methodColors';
 
 export type RequestTab = 'params' | 'headers' | 'auth' | 'body';
 
@@ -20,27 +22,23 @@ interface RequestEditorProps {
   response: ExecutedResponse | null;
   running: boolean;
   onSend: () => void;
-  /** Compact mode is used by the two panes of the multi-window comparison. */
+  /** Compact mode is used by the panes of the multi-window comparison. */
   compact?: boolean;
   /** Accent dot next to the environment selector. */
   accentClass?: string;
   title?: string;
   /** Extra controls rendered next to Send (e.g. Save). */
   actions?: React.ReactNode;
+  /** Controlled config-panel selection; falls back to internal state. */
+  panel?: RequestTab;
+  onPanelChange?: (panel: RequestTab) => void;
+  /** Persist the config/response split under this key; unset = not persisted. */
+  splitStorageKey?: string;
+  /** Banner shown above the response (e.g. "showing recorded response"). */
+  responseNote?: string | null;
 }
 
-const METHOD_CLASS: Record<string, string> = {
-  GET: 'text-[#00c896]',
-  POST: 'text-[#ff9f1c]',
-  PUT: 'text-[#3b82f6]',
-  PATCH: 'text-[#3b82f6]',
-  DELETE: 'text-[#ff4d4d]',
-  HEAD: 'text-on-surface-variant',
-  OPTIONS: 'text-on-surface-variant',
-};
-
-const countActive = (rows: KeyValue[]) =>
-  rows.filter((r) => r.enabled && r.key.trim()).length;
+const countActive = (rows: KeyValue[]) => rows.filter((r) => r.enabled && r.key.trim()).length;
 
 const authIsSet = (auth: AuthSpec) => auth.type !== 'none';
 
@@ -55,8 +53,17 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
   accentClass = 'bg-primary',
   title,
   actions,
+  panel,
+  onPanelChange,
+  splitStorageKey,
+  responseNote = null,
 }) => {
-  const [tab, setTab] = useState<RequestTab>('params');
+  const [internalPanel, setInternalPanel] = useState<RequestTab>('params');
+  const tab = panel ?? internalPanel;
+  const setTab = (next: RequestTab) => {
+    if (onPanelChange) onPanelChange(next);
+    else setInternalPanel(next);
+  };
 
   const patch = (fields: Partial<RequestSpec>) => onChange({ ...request, ...fields });
 
@@ -81,6 +88,69 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
     { id: 'auth', label: 'Auth', dot: authIsSet(request.auth) },
     { id: 'body', label: 'Body', dot: request.body.mode !== 'none' },
   ];
+
+  const configSection = (
+    <div className="flex flex-col min-h-0 h-full border-b border-outline-variant bg-surface">
+      <div className="flex px-md border-b border-outline-variant bg-surface-container-lowest shrink-0 h-8">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`px-sm h-full font-label-md text-label-md border-b-2 transition-colors flex items-center gap-xs ${
+              tab === t.id
+                ? 'text-primary border-primary'
+                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant border-transparent'
+            }`}
+          >
+            {t.label}
+            {t.badge !== undefined && (
+              <span className="text-[10px] bg-surface-variant px-[4px] rounded">{t.badge}</span>
+            )}
+            {t.dot && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex-1 overflow-auto min-h-0 bg-surface">
+        {tab === 'params' && (
+          <KeyValueTable
+            rows={request.params}
+            onChange={(params) => patch({ params })}
+            keyPlaceholder="Query parameter"
+            emptyHint="Query parameters are appended to the URL when the request is sent."
+          />
+        )}
+        {tab === 'headers' && (
+          <KeyValueTable
+            rows={request.headers}
+            onChange={(headers) => patch({ headers })}
+            keyPlaceholder="Header name"
+            emptyHint="Headers are sent as-is. {{variables}} resolve from the selected environment."
+          />
+        )}
+        {tab === 'auth' && <AuthPanel auth={request.auth} onChange={(auth) => patch({ auth })} />}
+        {tab === 'body' && (
+          <div className="flex flex-col h-full min-h-0">
+            <div className="px-panel-padding py-1.5 border-b border-outline-variant text-[11px] font-mono text-on-surface-variant shrink-0">
+              Raw body &middot; sent as application/json unless a Content-Type header overrides it
+            </div>
+            <textarea
+              value={bodyContent}
+              onChange={(e) => setBody(e.target.value)}
+              spellCheck={false}
+              placeholder='{ "key": "value" }'
+              aria-label="Request body"
+              className="flex-1 w-full bg-surface p-panel-padding font-mono text-xs leading-[18px] text-on-surface outline-none resize-none placeholder:text-on-surface-variant/50"
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const responseSection = (
+    <ResponsePane response={response} running={running} compact={compact} note={responseNote} />
+  );
 
   return (
     <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-surface overflow-hidden">
@@ -122,7 +192,9 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
           disabled={running}
           className="px-md py-[4px] rounded bg-primary-container text-on-primary-container hover:bg-primary font-label-md text-label-md transition-colors flex items-center gap-xs disabled:opacity-50"
         >
-          <span className={`material-symbols-outlined text-[16px] ${running ? 'animate-spin' : ''}`}>
+          <span
+            className={`material-symbols-outlined text-[16px] ${running ? 'animate-spin' : ''}`}
+          >
             {running ? 'progress_activity' : 'send'}
           </span>
           {running ? 'Sending' : 'Send'}
@@ -136,9 +208,9 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
             value={request.method}
             onChange={(e) => patch({ method: e.target.value })}
             aria-label="HTTP method"
-            className={`px-sm h-full border-r border-outline-variant bg-surface-container-low cursor-pointer hover:bg-surface-variant font-code-md text-code-md font-bold outline-none appearance-none pr-6 ${
-              METHOD_CLASS[request.method] ?? 'text-on-surface'
-            }`}
+            className={`px-sm h-full border-r border-outline-variant bg-surface-container-low cursor-pointer hover:bg-surface-variant font-code-md text-code-md font-bold outline-none appearance-none pr-6 ${methodClass(
+              request.method
+            )}`}
           >
             {HTTP_METHODS.map((m) => (
               <option key={m} value={m} className="text-on-surface bg-surface-container">
@@ -165,67 +237,18 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
         </div>
       </div>
 
-      {/* Request configuration */}
-      <div className="flex flex-col min-h-0 border-b border-outline-variant bg-surface flex-1">
-        <div className="flex px-md border-b border-outline-variant bg-surface-container-lowest shrink-0 h-8">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`px-sm h-full font-label-md text-label-md border-b-2 transition-colors flex items-center gap-xs ${
-                tab === t.id
-                  ? 'text-primary border-primary'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant border-transparent'
-              }`}
-            >
-              {t.label}
-              {t.badge !== undefined && (
-                <span className="text-[10px] bg-surface-variant px-[4px] rounded">{t.badge}</span>
-              )}
-              {t.dot && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 overflow-auto min-h-0 bg-surface">
-          {tab === 'params' && (
-            <KeyValueTable
-              rows={request.params}
-              onChange={(params) => patch({ params })}
-              keyPlaceholder="Query parameter"
-              emptyHint="Query parameters are appended to the URL when the request is sent."
-            />
-          )}
-          {tab === 'headers' && (
-            <KeyValueTable
-              rows={request.headers}
-              onChange={(headers) => patch({ headers })}
-              keyPlaceholder="Header name"
-              emptyHint="Headers are sent as-is. {{variables}} resolve from the selected environment."
-            />
-          )}
-          {tab === 'auth' && (
-            <AuthPanel auth={request.auth} onChange={(auth) => patch({ auth })} />
-          )}
-          {tab === 'body' && (
-            <div className="flex flex-col h-full min-h-0">
-              <div className="px-panel-padding py-1.5 border-b border-outline-variant text-[11px] font-mono text-on-surface-variant shrink-0">
-                Raw body &middot; sent as application/json unless a Content-Type header overrides it
-              </div>
-              <textarea
-                value={bodyContent}
-                onChange={(e) => setBody(e.target.value)}
-                spellCheck={false}
-                placeholder='{ "key": "value" }'
-                aria-label="Request body"
-                className="flex-1 w-full bg-surface p-panel-padding font-mono text-xs leading-[18px] text-on-surface outline-none resize-none placeholder:text-on-surface-variant/50"
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      <ResponsePane response={response} running={running} compact={compact} />
+      {/* Config over response, drag-resizable */}
+      <SplitPane
+        direction="vertical"
+        storageKey={splitStorageKey}
+        defaultFraction={compact ? 0.42 : 0.5}
+        minFraction={0.2}
+        maxFraction={0.8}
+        className="flex-1"
+      >
+        {configSection}
+        {responseSection}
+      </SplitPane>
     </div>
   );
 };

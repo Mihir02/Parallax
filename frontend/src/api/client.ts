@@ -52,9 +52,15 @@ export async function compareDiff(payload: DiffComparePayload): Promise<DiffComp
 
 /* -------------------------------------------------------- request execution */
 
-export async function executeRequest(request: RequestSpec): Promise<ExecuteRequestResponse> {
+export type RequestSource = 'editor' | 'multi_window';
+
+export async function executeRequest(
+  request: RequestSpec,
+  source: RequestSource = 'editor'
+): Promise<ExecuteRequestResponse> {
   const { data } = await apiClient.post<ExecuteRequestResponse>('/api/request/execute', {
     request,
+    source,
   });
   return data;
 }
@@ -100,6 +106,13 @@ export async function updateEnvironment(
   return data;
 }
 
+export async function importEnvironment(content: string): Promise<EnvironmentEntity> {
+  const { data } = await apiClient.post<EnvironmentEntity>('/api/environments/import', {
+    content,
+  });
+  return data;
+}
+
 export async function deleteEnvironment(id: string): Promise<void> {
   await apiClient.delete(`/api/environments/${id}`);
 }
@@ -116,8 +129,62 @@ export async function importCollection(content: string): Promise<Collection> {
   return data;
 }
 
+export async function createCollection(name: string): Promise<Collection> {
+  const { data } = await apiClient.post<Collection>('/api/collections', { name });
+  return data;
+}
+
+export async function updateCollection(collection: Collection): Promise<Collection> {
+  const { data } = await apiClient.put<Collection>(
+    `/api/collections/${collection.id}`,
+    collection
+  );
+  return data;
+}
+
 export async function deleteCollection(id: string): Promise<void> {
   await apiClient.delete(`/api/collections/${id}`);
+}
+
+/* ------------------------------------------------------- request history */
+
+export interface RequestHistorySummary {
+  id: string;
+  created_at: string;
+  method: string;
+  url: string;
+  status: number;
+  status_text: string;
+  time_ms: number;
+  size_bytes: number;
+  env_name: string;
+  source: string;
+  error: string | null;
+  response_truncated: boolean;
+}
+
+export interface RequestHistoryEntry extends RequestHistorySummary {
+  env_id: string;
+  content_type: string;
+  request_json: string;
+  response_body: string;
+  response_headers_json: string;
+}
+
+export async function getRequestHistory(limit = 200): Promise<RequestHistorySummary[]> {
+  const { data } = await apiClient.get<RequestHistorySummary[]>('/api/request-history', {
+    params: { limit },
+  });
+  return data;
+}
+
+export async function getRequestHistoryEntry(id: string): Promise<RequestHistoryEntry> {
+  const { data } = await apiClient.get<RequestHistoryEntry>(`/api/request-history/${id}`);
+  return data;
+}
+
+export async function deleteRequestHistoryEntry(id: string): Promise<void> {
+  await apiClient.delete(`/api/request-history/${id}`);
 }
 
 /* -------------------------------------------------------------- history */

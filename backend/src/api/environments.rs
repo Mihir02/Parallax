@@ -1,5 +1,7 @@
 use crate::db::Db;
+use crate::domain::postman_env_parser::PostmanEnvParser;
 use crate::models::environment::{EnvVariable, EnvironmentEntity, UpsertEnvironmentPayload};
+use serde::Deserialize;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -113,6 +115,32 @@ pub async fn handle_create_environment(
         .map_err(db_error)?;
 
     entity.map(Json).ok_or_else(|| db_error("environment vanished after insert"))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportEnvironmentPayload {
+    pub content: String,
+}
+
+/// Import a Postman environment export (or Parallax's own export shape) and
+/// create it as a regular environment.
+pub async fn handle_import_environment(
+    State(db): State<Db>,
+    Json(payload): Json<ImportEnvironmentPayload>,
+) -> Result<Json<EnvironmentEntity>, ApiError> {
+    let parsed = PostmanEnvParser::parse(&payload.content)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))))?;
+
+    handle_create_environment(
+        State(db),
+        Json(UpsertEnvironmentPayload {
+            name: parsed.name,
+            base_url: parsed.base_url,
+            is_default: false,
+            variables: parsed.variables,
+        }),
+    )
+    .await
 }
 
 pub async fn handle_update_environment(

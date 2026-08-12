@@ -1,16 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useEnvironmentStore } from '../stores/useEnvironmentStore';
+import { EnvironmentDraft, useEnvironmentStore } from '../stores/useEnvironmentStore';
 import { EnvVariable, EnvironmentEntity, emptyVariable } from '../types/environment';
+import { NewEnvironmentModal } from '../features/environments/NewEnvironmentModal';
 import { Check, Plus, Save, Star, Trash2 } from 'lucide-react';
 
-interface Draft {
-  name: string;
-  base_url: string;
-  is_default: boolean;
-  variables: EnvVariable[];
-}
-
-const toDraft = (env: EnvironmentEntity): Draft => ({
+const toDraft = (env: EnvironmentEntity): EnvironmentDraft => ({
   name: env.name,
   base_url: env.base_url,
   is_default: env.is_default,
@@ -20,18 +14,24 @@ const toDraft = (env: EnvironmentEntity): Draft => ({
 export const ManageEnvironmentsView: React.FC = () => {
   const { environments, loading, error, load, create, update, remove } = useEnvironmentStore();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  // Selection and draft live in the store so unsaved edits survive tab switches.
+  const selectedId = useEnvironmentStore((s) => s.selectedId);
+  const draft = useEnvironmentStore((s) => s.draft);
+  const select = useEnvironmentStore((s) => s.select);
+  const setDraft = useEnvironmentStore((s) => s.setDraft);
+
   const [saved, setSaved] = useState(false);
+  const [chooserOpen, setChooserOpen] = useState(false);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Follow the selection; fall back to the first environment.
+  // Follow the selection; fall back to the first environment. An existing
+  // draft for the same selection is kept — that's the whole point.
   useEffect(() => {
     if (environments.length === 0) {
-      setSelectedId(null);
+      select(null);
       setDraft(null);
       return;
     }
@@ -39,8 +39,13 @@ export const ManageEnvironmentsView: React.FC = () => {
       environments.find((e) => e.id === selectedId) ??
       environments.find((e) => e.is_default) ??
       environments[0];
-    if (target.id !== selectedId) setSelectedId(target.id);
-    setDraft(toDraft(target));
+    if (target.id !== selectedId) {
+      select(target.id);
+      setDraft(toDraft(target));
+    } else if (!draft) {
+      setDraft(toDraft(target));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [environments, selectedId]);
 
   const selected = useMemo(
@@ -48,30 +53,38 @@ export const ManageEnvironmentsView: React.FC = () => {
     [environments, selectedId]
   );
 
-  const patchDraft = (fields: Partial<Draft>) =>
-    setDraft((d) => (d ? { ...d, ...fields } : d));
+  const patchDraft = (fields: Partial<EnvironmentDraft>) =>
+    setDraft(draft ? { ...draft, ...fields } : draft);
 
   const patchVariable = (index: number, fields: Partial<EnvVariable>) =>
-    setDraft((d) =>
-      d
-        ? { ...d, variables: d.variables.map((v, i) => (i === index ? { ...v, ...fields } : v)) }
-        : d
+    setDraft(
+      draft
+        ? {
+            ...draft,
+            variables: draft.variables.map((v, i) => (i === index ? { ...v, ...fields } : v)),
+          }
+        : draft
     );
 
   const addVariable = () =>
-    setDraft((d) => (d ? { ...d, variables: [...d.variables, emptyVariable()] } : d));
+    setDraft(draft ? { ...draft, variables: [...draft.variables, emptyVariable()] } : draft);
 
   const removeVariable = (index: number) =>
-    setDraft((d) => (d ? { ...d, variables: d.variables.filter((_, i) => i !== index) } : d));
+    setDraft(
+      draft ? { ...draft, variables: draft.variables.filter((_, i) => i !== index) } : draft
+    );
 
-  const handleCreate = async () => {
+  const handleCreateManually = async () => {
     const env = await create({
       name: `Environment ${environments.length + 1}`,
       base_url: '',
       is_default: environments.length === 0,
       variables: [],
     });
-    if (env) setSelectedId(env.id);
+    if (env) {
+      select(env.id);
+      setDraft(toDraft(env));
+    }
   };
 
   const handleSave = async () => {
@@ -87,7 +100,10 @@ export const ManageEnvironmentsView: React.FC = () => {
 
   const handleDelete = async () => {
     if (!selectedId) return;
-    if (await remove(selectedId)) setSelectedId(null);
+    if (await remove(selectedId)) {
+      select(null);
+      setDraft(null);
+    }
   };
 
   const fieldClass =
@@ -105,13 +121,19 @@ export const ManageEnvironmentsView: React.FC = () => {
           </span>
         </div>
         <button
-          onClick={() => void handleCreate()}
+          onClick={() => setChooserOpen(true)}
           className="px-md py-[4px] rounded bg-primary-container text-on-primary-container hover:bg-primary font-label-md text-label-md transition-colors flex items-center gap-xs"
         >
           <Plus className="w-3.5 h-3.5" />
           New Environment
         </button>
       </div>
+
+      <NewEnvironmentModal
+        isOpen={chooserOpen}
+        onClose={() => setChooserOpen(false)}
+        onCreateManually={() => void handleCreateManually()}
+      />
 
       {error && (
         <div className="px-md py-2 border-b border-outline-variant bg-error-container/20 text-error text-xs shrink-0 select-text">
@@ -139,7 +161,10 @@ export const ManageEnvironmentsView: React.FC = () => {
           {environments.map((env) => (
             <button
               key={env.id}
-              onClick={() => setSelectedId(env.id)}
+              onClick={() => {
+                select(env.id);
+                setDraft(toDraft(env));
+              }}
               className={`flex items-center justify-between px-md py-sm text-left font-label-md text-label-md transition-colors ${
                 env.id === selectedId
                   ? 'bg-surface-container-highest text-primary border-l-2 border-primary font-bold'

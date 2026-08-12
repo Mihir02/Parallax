@@ -1,261 +1,216 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { ApiClientPrototypeView } from './views/ApiClientPrototypeView';
 import { RequestEditorView } from './views/RequestEditorView';
-import { ComparisonView, QuickCompareRestoreState } from './views/ComparisonView';
-import { MultiWindowView, MultiWindowRestoreState } from './views/MultiWindowView';
+import { ComparisonView } from './views/ComparisonView';
+import { MultiWindowView } from './views/MultiWindowView';
 import { DashboardView } from './views/DashboardView';
 import { HistoryView } from './views/HistoryView';
 import { ManageEnvironmentsView } from './views/ManageEnvironmentsView';
 import { CollectionTree } from './features/collections/CollectionTree';
 import { ImportModal } from './features/collections/ImportModal';
 import { useCollectionStore } from './stores/useCollectionStore';
-import { HistoryItem, parseOverrides } from './api/client';
-import { RequestSpec, createRequestSpec } from './types/request';
+import { useQuickCompareStore } from './stores/useQuickCompareStore';
+import { useMultiWindowStore } from './stores/useMultiWindowStore';
+import { ScreenId, useUiStore } from './stores/useUiStore';
+import { useDragResize } from './components/common/SplitPane';
+import { HistoryItem } from './api/client';
+import { useState } from 'react';
 
-export type ScreenId =
-  | 'prototype'
-  | 'request_editor'
-  | 'comparison'
-  | 'multi_window'
-  | 'dashboard'
-  | 'history'
-  | 'environments';
+export type { ScreenId };
 
-/** Rehydrate a stored RequestSpec, tolerating entries written by older builds. */
-function parseRequestSpec(raw: string): RequestSpec {
-  if (!raw) return createRequestSpec();
-  try {
-    return { ...createRequestSpec(), ...JSON.parse(raw) };
-  } catch {
-    return createRequestSpec();
-  }
-}
+const NAV_ITEMS: { id: ScreenId; icon: string; label: string }[] = [
+  { id: 'workspace', icon: 'api', label: 'Workspace' },
+  { id: 'request_editor', icon: 'edit_note', label: 'Editor' },
+  { id: 'comparison', icon: 'compare_arrows', label: 'Quick Compare' },
+  { id: 'multi_window', icon: 'view_column', label: 'Multi-Window' },
+  { id: 'dashboard', icon: 'monitoring', label: 'Dashboard' },
+  { id: 'history', icon: 'history', label: 'History' },
+  { id: 'environments', icon: 'cloud', label: 'Environments' },
+];
 
 export const App: React.FC = () => {
-  const [activeScreen, setActiveScreen] = useState<ScreenId>('prototype');
-  const [importOpen, setImportOpen] = useState(false);
-  const [quickRestore, setQuickRestore] = useState<QuickCompareRestoreState | null>(null);
-  const [apiRestore, setApiRestore] = useState<MultiWindowRestoreState | null>(null);
+  const activeScreen = useUiStore((s) => s.activeScreen);
+  const setActiveScreen = useUiStore((s) => s.setActiveScreen);
+  const sidebarWidth = useUiStore((s) => s.sidebarWidth);
+  const setSidebarWidth = useUiStore((s) => s.setSidebarWidth);
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed);
+  const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed);
 
   const loadCollections = useCollectionStore((s) => s.load);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     void loadCollections();
   }, [loadCollections]);
 
-  const clearQuickRestore = useCallback(() => setQuickRestore(null), []);
-  const clearApiRestore = useCallback(() => setApiRestore(null), []);
-
-  /** Send a history entry back to the screen that produced it. */
-  const handleRestore = useCallback((item: HistoryItem) => {
-    const overrides = parseOverrides(item.overrides_json);
-
-    if (item.comparison_type === 'API Compare') {
-      setApiRestore({
-        left: parseRequestSpec(item.left_request_json),
-        right: parseRequestSpec(item.right_request_json),
-        leftLabel: item.left_label,
-        rightLabel: item.right_label,
-        overrides,
-        saved: {
-          leftBody: item.left_json,
-          rightBody: item.right_json,
-          leftStatus: item.status_a,
-          rightStatus: item.status_b,
-          leftTimeMs: item.time_a_ms,
-          rightTimeMs: item.time_b_ms,
-          method: item.method,
-          path: item.path,
-        },
-      });
-      setActiveScreen('multi_window');
-      return;
-    }
-
-    setQuickRestore({
-      leftJson: item.left_json,
-      rightJson: item.right_json,
-      leftLabel: item.left_label,
-      rightLabel: item.right_label,
-      overrides,
-    });
-    setActiveScreen('comparison');
-  }, []);
-
-  // Written out in full because Tailwind cannot generate classes from
-  // interpolated strings.
-  const ACCENT_ACTIVE = {
-    primary: 'text-primary border-primary',
-    secondary: 'text-secondary border-secondary',
-    tertiary: 'text-tertiary border-tertiary',
-  } as const;
-
-  const navButton = (id: ScreenId, label: string, accent: keyof typeof ACCENT_ACTIVE) => (
-    <button
-      onClick={() => setActiveScreen(id)}
-      className={`h-full flex items-center px-sm font-label-md text-label-md transition-colors duration-150 ease-in-out ${
-        activeScreen === id
-          ? `${ACCENT_ACTIVE[accent]} border-b-2 bg-surface-container-high/50 font-bold`
-          : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface rounded-t-sm'
-      }`}
-    >
-      {label}
-    </button>
+  /** Send a comparison history entry back to the screen that produced it. */
+  const handleRestoreComparison = useCallback(
+    (item: HistoryItem) => {
+      if (item.comparison_type === 'API Compare') {
+        useMultiWindowStore.getState().restoreFromHistory(item);
+        setActiveScreen('multi_window');
+      } else {
+        useQuickCompareStore.getState().restoreFromHistory(item);
+        setActiveScreen('comparison');
+      }
+    },
+    [setActiveScreen]
   );
 
-  const activityButton = (id: ScreenId, icon: string, title: string, matches: ScreenId[] = []) => {
-    const active = activeScreen === id || matches.includes(activeScreen);
-    return (
-      <button
-        onClick={() => setActiveScreen(id)}
-        className={`w-10 h-10 rounded flex items-center justify-center transition-transform active:scale-95 ${
-          active
-            ? 'bg-secondary-container text-on-secondary-container border-l-2 border-primary'
-            : 'text-on-surface-variant hover:bg-surface-container-highest border-l-2 border-transparent'
-        }`}
-        title={title}
-      >
-        <span
-          className="material-symbols-outlined"
-          style={{ fontVariationSettings: active ? "'FILL' 1" : "'FILL' 0" }}
-        >
-          {icon}
-        </span>
-      </button>
-    );
-  };
+  const sidebarResize = useDragResize((clientX) => setSidebarWidth(clientX));
 
   return (
     <div className="bg-surface-dim text-on-surface h-screen w-full overflow-hidden flex flex-col font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-container">
-      {/* TopAppBar */}
-      <header className="bg-surface-dim border-b border-outline-variant flex items-center justify-between px-md h-12 w-full flex-shrink-0 z-10 transition-colors duration-150 ease-in-out select-none">
-        <div className="flex items-center gap-xl h-full">
-          <button
-            onClick={() => setActiveScreen('prototype')}
-            className="font-headline-md text-headline-md font-bold text-primary flex items-center gap-sm"
-          >
-            <span className="material-symbols-outlined text-primary" data-icon="compare_arrows">
-              compare_arrows
-            </span>
-            Parallax
-          </button>
-
-          <nav className="hidden md:flex items-center h-full gap-sm">
-            {navButton('prototype', 'Workspace', 'primary')}
-            {navButton('request_editor', 'Editor', 'primary')}
-            {navButton('comparison', 'Quick Compare', 'secondary')}
-            {navButton('multi_window', 'Multi-Window', 'secondary')}
-            {navButton('dashboard', 'Dashboard', 'primary')}
-            {navButton('history', 'History', 'primary')}
-            {navButton('environments', 'Environments', 'tertiary')}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-sm h-full">
-          <button className="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out">
-            <span className="material-symbols-outlined text-[18px]">terminal</span>
-          </button>
-          <button className="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out">
-            <span className="material-symbols-outlined text-[18px]">notifications</span>
-          </button>
-          <button
-            onClick={() => setActiveScreen('environments')}
-            className="p-sm rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150 ease-in-out"
-            title="Settings"
-          >
-            <span className="material-symbols-outlined text-[18px]">settings</span>
-          </button>
-          <div className="w-6 h-6 rounded-full bg-surface-container-highest overflow-hidden ml-sm border border-outline-variant flex items-center justify-center">
-            <span className="material-symbols-outlined text-[16px] text-primary">person</span>
-          </div>
-        </div>
-      </header>
-
-      {/* Main layout */}
       <div className="flex flex-1 overflow-hidden pb-8 relative">
-        {/* SideNavBar */}
-        <aside className="flex flex-col w-16 md:w-64 h-full bg-surface-container-low border-r border-outline-variant shrink-0 z-10 transition-all duration-300 select-none">
-          <div className="p-sm md:p-md border-b border-outline-variant flex items-center gap-sm">
-            <div className="w-8 h-8 rounded shrink-0 bg-primary-container text-on-primary-container flex items-center justify-center font-bold font-headline-md text-label-md">
-              P
-            </div>
-            <div className="hidden md:flex flex-col overflow-hidden w-full">
-              <span className="font-label-md text-label-md text-on-surface font-bold truncate">
-                Main Workspace
+        {/* Sidebar: brand, navigation, collections */}
+        <aside
+          className="flex flex-col h-full bg-surface-container-low border-r border-outline-variant shrink-0 z-10 select-none relative"
+          style={{ width: sidebarCollapsed ? 56 : sidebarWidth }}
+        >
+          {/* Brand row — stacks vertically when collapsed so nothing overlaps */}
+          <div
+            className={`border-b border-outline-variant shrink-0 ${
+              sidebarCollapsed
+                ? 'flex flex-col items-center gap-1 py-2'
+                : 'h-12 px-sm flex items-center gap-sm'
+            }`}
+          >
+            <button
+              onClick={() => setActiveScreen('workspace')}
+              title="Parallax — Workspace"
+              className="w-8 h-8 rounded shrink-0 bg-primary-container text-on-primary-container flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-[20px]">compare_arrows</span>
+            </button>
+            {!sidebarCollapsed && (
+              <>
+                <button
+                  onClick={() => setActiveScreen('workspace')}
+                  className="font-headline-md text-headline-md font-bold text-primary truncate"
+                >
+                  Parallax
+                </button>
+                <div className="flex-1" />
+              </>
+            )}
+            <button
+              onClick={toggleSidebarCollapsed}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition-colors shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {sidebarCollapsed ? 'right_panel_open' : 'left_panel_close'}
               </span>
-              <span className="font-code-sm text-code-sm text-on-surface-variant truncate">
-                Local
-              </span>
-            </div>
+            </button>
           </div>
 
-          <div className="flex-1 flex overflow-hidden">
-            <nav className="w-16 shrink-0 border-r border-outline-variant hidden md:flex flex-col py-sm items-center gap-sm">
-              {activityButton('prototype', 'api', 'Workspace')}
-              {activityButton('request_editor', 'folder', 'Collections')}
-              {activityButton('environments', 'cloud', 'Environments')}
-              {activityButton('history', 'history', 'History')}
-              {activityButton('comparison', 'compare_arrows', 'Comparisons', ['multi_window'])}
-            </nav>
+          {/* Navigation */}
+          <nav className="flex flex-col py-sm gap-[2px] px-xs shrink-0 border-b border-outline-variant">
+            {NAV_ITEMS.map((item) => {
+              const active = activeScreen === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveScreen(item.id)}
+                  title={item.label}
+                  className={`flex items-center gap-sm rounded px-sm py-[6px] transition-colors ${
+                    sidebarCollapsed ? 'justify-center' : ''
+                  } ${
+                    active
+                      ? 'bg-secondary-container text-on-secondary-container border-l-2 border-primary font-bold'
+                      : 'text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface border-l-2 border-transparent'
+                  }`}
+                >
+                  <span
+                    className="material-symbols-outlined text-[20px] shrink-0"
+                    style={{ fontVariationSettings: active ? "'FILL' 1" : "'FILL' 0" }}
+                  >
+                    {item.icon}
+                  </span>
+                  {!sidebarCollapsed && (
+                    <span className="font-label-md text-label-md truncate">{item.label}</span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-            <div className="flex-1 overflow-y-auto flex-col py-sm hidden md:flex">
-              <div className="px-sm flex items-center justify-between mb-sm mt-xs">
+          {/* Collections tree */}
+          {!sidebarCollapsed && (
+            <div className="flex-1 overflow-y-auto flex flex-col py-sm min-h-0">
+              <div className="px-sm flex items-center justify-between mb-sm mt-xs shrink-0">
                 <span className="font-label-md text-label-md font-bold text-on-surface-variant uppercase tracking-wider">
                   Collections
                 </span>
-                <div className="flex gap-xs">
-                  <button
-                    onClick={() => setImportOpen(true)}
-                    title="Import a Postman collection"
-                    aria-label="Import a Postman collection"
-                    className="text-on-surface-variant hover:text-on-surface"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">add</span>
-                  </button>
-                </div>
+                <button
+                  onClick={() => setImportOpen(true)}
+                  title="Import a Postman collection"
+                  aria-label="Import a Postman collection"
+                  className="text-on-surface-variant hover:text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[16px]">add</span>
+                </button>
               </div>
-
               <CollectionTree onSelectEndpoint={() => setActiveScreen('request_editor')} />
             </div>
-          </div>
+          )}
+          {sidebarCollapsed && <div className="flex-1" />}
 
-          <div className="border-t border-outline-variant p-xs flex flex-col gap-[2px] bg-surface-container-lowest md:flex-row md:justify-around md:h-12 md:items-center">
+          {/* Footer actions — stack vertically when collapsed */}
+          <div
+            className={`border-t border-outline-variant p-xs flex bg-surface-container-lowest shrink-0 ${
+              sidebarCollapsed
+                ? 'flex-col items-center gap-1 py-2'
+                : 'justify-around items-center h-12'
+            }`}
+          >
             <button
               onClick={() => setImportOpen(true)}
-              className="flex items-center justify-center md:gap-sm px-sm py-2 md:py-1 text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface rounded active:scale-95 transition-all"
+              title="Import a Postman collection"
+              className="flex items-center justify-center gap-sm px-sm py-1 text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface rounded active:scale-95 transition-all"
             >
               <span className="material-symbols-outlined text-[20px]">upload_file</span>
-              <span className="font-label-md text-label-md hidden md:block">Import</span>
+              {!sidebarCollapsed && (
+                <span className="font-label-md text-label-md">Import</span>
+              )}
             </button>
-            <div className="hidden md:block w-px h-4 bg-outline-variant" />
+            {!sidebarCollapsed && <div className="w-px h-4 bg-outline-variant" />}
             <button
               onClick={() => setActiveScreen('environments')}
-              className="flex items-center justify-center md:gap-sm px-sm py-2 md:py-1 text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface rounded active:scale-95 transition-all"
+              title="Manage environments"
+              className="flex items-center justify-center gap-sm px-sm py-1 text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface rounded active:scale-95 transition-all"
             >
               <span className="material-symbols-outlined text-[20px]">tune</span>
-              <span className="font-label-md text-label-md hidden md:block">Environments</span>
+              {!sidebarCollapsed && (
+                <span className="font-label-md text-label-md">Environments</span>
+              )}
             </button>
           </div>
+
+          {/* Drag handle on the sidebar's right edge */}
+          {!sidebarCollapsed && (
+            <div
+              {...sidebarResize}
+              className="absolute top-0 right-0 w-[5px] h-full cursor-col-resize hover:bg-primary/60 active:bg-primary transition-colors"
+              style={{ touchAction: 'none' }}
+              role="separator"
+              aria-orientation="vertical"
+              title="Drag to resize the sidebar"
+            />
+          )}
         </aside>
 
         {/* Main view */}
-        {activeScreen === 'prototype' && (
-          <ApiClientPrototypeView
-            onNavigate={(s) => setActiveScreen(s as ScreenId)}
-            onImport={() => setImportOpen(true)}
-          />
+        {activeScreen === 'workspace' && (
+          <ApiClientPrototypeView onImport={() => setImportOpen(true)} />
         )}
         {activeScreen === 'request_editor' && <RequestEditorView />}
-        {activeScreen === 'comparison' && (
-          <ComparisonView restore={quickRestore} onRestoreConsumed={clearQuickRestore} />
+        {activeScreen === 'comparison' && <ComparisonView />}
+        {activeScreen === 'multi_window' && <MultiWindowView />}
+        {activeScreen === 'dashboard' && <DashboardView />}
+        {activeScreen === 'history' && (
+          <HistoryView onRestoreComparison={handleRestoreComparison} />
         )}
-        {activeScreen === 'multi_window' && (
-          <MultiWindowView restore={apiRestore} onRestoreConsumed={clearApiRestore} />
-        )}
-        {activeScreen === 'dashboard' && (
-          <DashboardView onNavigate={(s) => setActiveScreen(s as ScreenId)} />
-        )}
-        {activeScreen === 'history' && <HistoryView onRestore={handleRestore} />}
         {activeScreen === 'environments' && <ManageEnvironmentsView />}
       </div>
 

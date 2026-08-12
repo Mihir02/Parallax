@@ -1,6 +1,6 @@
 use crate::db::Db;
 use crate::domain::postman_parser::PostmanParser;
-use crate::models::collection::{Collection, ImportCollectionRequest};
+use crate::models::collection::{Collection, CreateCollectionPayload, ImportCollectionRequest};
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -62,6 +62,73 @@ pub async fn handle_import_collection(
     })
     .map_err(db_error)?;
 
+    Ok(Json(collection))
+}
+
+/// Create an empty collection to save editor requests into.
+pub async fn handle_create_collection(
+    State(db): State<Db>,
+    Json(payload): Json<CreateCollectionPayload>,
+) -> Result<Json<Collection>, ApiError> {
+    if payload.name.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Collection name is required." })),
+        ));
+    }
+
+    let collection = Collection {
+        id: format!("col_{}", uuid::Uuid::new_v4().simple()),
+        name: payload.name.trim().to_string(),
+        endpoints: Vec::new(),
+        vars: Default::default(),
+    };
+
+    let content = serde_json::to_string(&collection).map_err(db_error)?;
+    let now = Utc::now().to_rfc3339();
+
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO collections (id, name, json_content, created_at) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![&collection.id, &collection.name, &content, &now],
+        )
+    })
+    .map_err(db_error)?;
+
+    Ok(Json(collection))
+}
+
+/// Replace a collection wholesale. Collections are stored as one JSON blob, so
+/// whole-document replace is the natural update primitive; the frontend store
+/// serializes all mutations through this endpoint.
+pub async fn handle_update_collection(
+    State(db): State<Db>,
+    Path(id): Path<String>,
+    Json(collection): Json<Collection>,
+) -> Result<Json<Collection>, ApiError> {
+    if collection.id != id {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Collection id in body does not match the URL." })),
+        ));
+    }
+
+    let content = serde_json::to_string(&collection).map_err(db_error)?;
+    let updated = db
+        .with_conn(|conn| {
+            conn.execute(
+                "UPDATE collections SET name = ?1, json_content = ?2 WHERE id = ?3",
+                rusqlite::params![&collection.name, &content, &id],
+            )
+        })
+        .map_err(db_error)?;
+
+    if updated == 0 {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": format!("No collection with id {}", id) })),
+        ));
+    }
     Ok(Json(collection))
 }
 

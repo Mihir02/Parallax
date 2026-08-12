@@ -26,3 +26,8 @@ pub struct Collection {
 pub struct ImportCollectionRequest {
     pub content: String,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateCollectionPayload {
+    pub name: String,
+}

@@ -7,6 +7,8 @@ interface ResponsePaneProps {
   response: ExecutedResponse | null;
   running: boolean;
   compact?: boolean;
+  /** Informational banner, e.g. "showing a recorded response from history". */
+  note?: string | null;
 }
 
 type ResponseTab = 'pretty' | 'raw' | 'headers';
@@ -34,7 +36,12 @@ export function prettifyBody(body: string): string {
   }
 }
 
-export const ResponsePane: React.FC<ResponsePaneProps> = ({ response, running, compact }) => {
+export const ResponsePane: React.FC<ResponsePaneProps> = ({
+  response,
+  running,
+  compact,
+  note = null,
+}) => {
   const [tab, setTab] = useState<ResponseTab>('pretty');
   const [copied, setCopied] = useState(false);
 
@@ -46,11 +53,10 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ response, running, c
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   };
+  void compact;
 
   return (
-    <div
-      className={`flex flex-col min-h-0 bg-surface-dim ${compact ? 'flex-[1.4]' : 'flex-1'}`}
-    >
+    <div className="flex flex-col min-h-0 h-full flex-1 bg-surface-dim">
       {/* Status line */}
       <div className="flex items-center justify-between px-md py-[6px] border-b border-outline-variant bg-surface-container-lowest shrink-0 gap-md">
         {response ? (
@@ -102,6 +108,12 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({ response, running, c
           </button>
         )}
       </div>
+
+      {note && response && (
+        <div className="px-md py-1 border-b border-outline-variant bg-primary/10 text-primary shrink-0 font-body-sm text-[11px]">
+          {note}
+        </div>
+      )}
 
       {/* Resolved URL — makes environment interpolation visible */}
       {response?.resolved_url && (

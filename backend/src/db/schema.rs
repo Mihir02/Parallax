@@ -49,14 +49,29 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             created_at TEXT NOT NULL
         );
 
-        CREATE TABLE IF NOT EXISTS sessions (
+        CREATE TABLE IF NOT EXISTS request_history (
             id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            session_data_json TEXT NOT NULL
+            method TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            status INTEGER NOT NULL DEFAULT 0,
+            status_text TEXT NOT NULL DEFAULT '',
+            time_ms INTEGER NOT NULL DEFAULT 0,
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            content_type TEXT NOT NULL DEFAULT '',
+            env_id TEXT NOT NULL DEFAULT '',
+            env_name TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'editor',
+            error TEXT,
+            request_json TEXT NOT NULL DEFAULT '',
+            response_body TEXT NOT NULL DEFAULT '',
+            response_truncated INTEGER NOT NULL DEFAULT 0,
+            response_headers_json TEXT NOT NULL DEFAULT '[]'
         );
 
         CREATE INDEX IF NOT EXISTS idx_history_created_at ON history (created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_request_history_created_at
+            ON request_history (created_at DESC);
         ",
     )?;
 

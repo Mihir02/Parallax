@@ -1,107 +1,144 @@
 import React, { useEffect, useState } from 'react';
 import { RequestEditor } from '../features/request-editor/RequestEditor';
+import { EditorTabBar } from '../features/request-editor/EditorTabBar';
+import { SaveRequestDialog } from '../features/collections/SaveRequestDialog';
+import { endpointFromSpec } from '../features/collections/endpointSpec';
+import { useEditorStore } from '../stores/useEditorStore';
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
 import { useCollectionStore } from '../stores/useCollectionStore';
-import { describeError, executeRequest } from '../api/client';
-import {
-  ExecutedResponse,
-  RequestSpec,
-  createRequestSpec,
-  emptyKeyValue,
-} from '../types/request';
-import { CollectionEndpoint } from '../types/collection';
+import { Save, Trash2 } from 'lucide-react';
 
-/** Build a request from a collection endpoint, splitting its stored query string. */
-export function specFromEndpoint(
-  endpoint: CollectionEndpoint,
-  environmentId: string | null
-): RequestSpec {
-  const params = new URLSearchParams(endpoint.query.replace(/^\?/, ''));
-  return createRequestSpec({
-    method: endpoint.method,
-    url: endpoint.path,
-    params: Array.from(params.entries()).map(([key, value]) => ({
-      ...emptyKeyValue(),
-      key,
-      value,
-    })),
-    headers: endpoint.headers.map((h) => ({ ...emptyKeyValue(), key: h.key, value: h.value })),
-    body: endpoint.body
-      ? { mode: 'raw', content: endpoint.body, content_type: 'application/json' }
-      : { mode: 'none' },
-    environment_id: environmentId,
-    label: endpoint.name,
-  });
-}
-
+/**
+ * The Editor screen: a tab bar of open requests over the shared RequestEditor.
+ * All state lives in useEditorStore, so switching app screens loses nothing.
+ */
 export const RequestEditorView: React.FC = () => {
   const { environments, load: loadEnvironments, defaultEnvironmentId } = useEnvironmentStore();
-  const { selected, getEndpoint, load: loadCollections } = useCollectionStore();
+  const loadCollections = useCollectionStore((s) => s.load);
+  const removeEndpoint = useCollectionStore((s) => s.removeEndpoint);
 
-  const [request, setRequest] = useState<RequestSpec>(() => createRequestSpec());
-  const [response, setResponse] = useState<ExecutedResponse | null>(null);
-  const [running, setRunning] = useState(false);
-  const [title, setTitle] = useState('Untitled Request');
+  const saveEndpoint = useCollectionStore((s) => s.saveEndpoint);
+  const collections = useCollectionStore((s) => s.collections);
+
+  const tabs = useEditorStore((s) => s.tabs);
+  const activeTabId = useEditorStore((s) => s.activeTabId);
+  const updateRequest = useEditorStore((s) => s.updateRequest);
+  const setActivePanel = useEditorStore((s) => s.setActivePanel);
+  const send = useEditorStore((s) => s.send);
+  const closeTab = useEditorStore((s) => s.closeTab);
+  const markSaved = useEditorStore((s) => s.markSaved);
+
+  const tab = tabs.find((t) => t.id === activeTabId) ?? tabs[0] ?? null;
+
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
 
   useEffect(() => {
-    loadEnvironments();
-    loadCollections();
+    void loadEnvironments();
+    void loadCollections();
   }, [loadEnvironments, loadCollections]);
 
-  // Adopt the default environment once environments arrive, without clobbering
-  // a choice the user already made.
+  // Adopt the default environment for tabs that haven't chosen one yet.
   useEffect(() => {
-    setRequest((prev) =>
-      prev.environment_id === null && environments.length > 0
-        ? { ...prev, environment_id: defaultEnvironmentId() }
-        : prev
-    );
-  }, [environments, defaultEnvironmentId]);
-
-  // Load the endpoint picked in the sidebar tree.
-  useEffect(() => {
-    if (!selected) return;
-    const found = getEndpoint(selected);
-    if (!found) return;
-    setRequest(specFromEndpoint(found.endpoint, defaultEnvironmentId()));
-    setTitle(found.endpoint.name);
-    setResponse(null);
-  }, [selected, getEndpoint, defaultEnvironmentId]);
-
-  const handleSend = async () => {
-    setRunning(true);
-    try {
-      const result = await executeRequest(request);
-      setResponse(result.response);
-    } catch (err) {
-      setResponse({
-        status: 0,
-        status_text: '',
-        time_ms: 0,
-        size_bytes: 0,
-        content_type: '',
-        headers: [],
-        body: '',
-        error: describeError(err, 'Could not reach the Parallax backend on port 8787.'),
-        resolved_url: request.url,
-        method: request.method,
-      });
-    } finally {
-      setRunning(false);
+    if (environments.length === 0 || !tab) return;
+    if (tab.request.environment_id === null) {
+      const id = defaultEnvironmentId();
+      if (id) {
+        useEditorStore.setState((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.request.environment_id === null
+              ? { ...t, request: { ...t.request, environment_id: id } }
+              : t
+          ),
+        }));
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [environments.length, tab?.id]);
+
+  if (!tab) return null;
+
+  const handleDeleteFromCollection = async () => {
+    if (!tab.binding) return;
+    const ok = await removeEndpoint(tab.binding.collectionId, tab.binding.endpointId);
+    if (ok) closeTab(tab.id);
+  };
+
+  // Bound tabs save in place; unbound tabs (or a vanished collection) go
+  // through the dialog to pick a destination.
+  const handleSave = async () => {
+    const binding = tab.binding;
+    const bindingValid =
+      binding && collections.some((c) => c.id === binding.collectionId);
+    if (!binding || !bindingValid) {
+      setSaveDialogOpen(true);
+      return;
+    }
+    const existing = collections
+      .find((c) => c.id === binding.collectionId)
+      ?.endpoints.find((e) => e.id === binding.endpointId);
+    const endpoint = {
+      ...endpointFromSpec(tab.request, tab.title, existing?.folder ?? ''),
+      id: binding.endpointId,
+    };
+    const saved = await saveEndpoint(binding.collectionId, endpoint);
+    if (saved) markSaved(tab.id, binding, saved.name);
   };
 
   return (
     <main className="flex-1 flex flex-col min-w-0 bg-surface h-full overflow-hidden">
+      <EditorTabBar />
       <RequestEditor
-        request={request}
-        onChange={setRequest}
+        key={tab.id}
+        request={tab.request}
+        onChange={(next) => updateRequest(tab.id, next)}
         environments={environments}
-        response={response}
-        running={running}
-        onSend={handleSend}
-        title={title}
+        response={tab.response}
+        running={tab.running}
+        onSend={() => void send(tab.id)}
+        title={tab.title}
         accentClass="bg-emerald-400"
+        panel={tab.activePanel}
+        onPanelChange={(p) => setActivePanel(tab.id, p)}
+        splitStorageKey="editor.configResponse"
+        responseNote={tab.replayNote}
+        actions={
+          <div className="flex items-center gap-xs">
+            {tab.binding && (
+              <button
+                onClick={() => void handleDeleteFromCollection()}
+                title="Delete this request from its collection"
+                className="p-1.5 rounded border border-outline-variant text-on-surface-variant hover:text-error hover:border-error/50 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              onClick={() => void handleSave()}
+              title={
+                tab.binding
+                  ? 'Save changes back to the collection'
+                  : 'Save into a collection'
+              }
+              className="px-md py-[4px] rounded bg-surface-variant border border-outline-variant text-on-surface hover:bg-surface-bright font-label-md text-label-md transition-colors flex items-center gap-xs"
+            >
+              <Save className="w-3.5 h-3.5" />
+              Save
+            </button>
+            <button
+              onClick={() => setSaveDialogOpen(true)}
+              title="Save a copy to another collection"
+              className="px-sm py-[4px] rounded border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high font-label-md text-label-md transition-colors"
+            >
+              Save As
+            </button>
+          </div>
+        }
+      />
+
+      <SaveRequestDialog
+        isOpen={saveDialogOpen}
+        onClose={() => setSaveDialogOpen(false)}
+        tabId={tab.id}
       />
     </main>
   );

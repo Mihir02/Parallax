@@ -2,20 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { HistoryItem, getHistory } from '../api/client';
 import { useCollectionStore } from '../stores/useCollectionStore';
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
+import { useEditorStore } from '../stores/useEditorStore';
+import { useUiStore } from '../stores/useUiStore';
+import { methodClass } from '../features/request-editor/methodColors';
 import { formatTimeAgo } from './HistoryView';
 
 interface ApiClientPrototypeViewProps {
-  onNavigate?: (screen: string) => void;
   onImport?: () => void;
 }
-
-const METHOD_COLOR: Record<string, string> = {
-  GET: 'text-[#00c896]',
-  POST: 'text-[#ff9f1c]',
-  PUT: 'text-[#3b82f6]',
-  PATCH: 'text-[#3b82f6]',
-  DELETE: 'text-[#ff4d4d]',
-};
 
 const ActionCard: React.FC<{
   onClick: () => void;
@@ -55,13 +49,12 @@ const ActionCard: React.FC<{
   </button>
 );
 
-export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({
-  onNavigate,
-  onImport,
-}) => {
+export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({ onImport }) => {
   const [recent, setRecent] = useState<HistoryItem[]>([]);
-  const { collections, load: loadCollections, select } = useCollectionStore();
-  const { environments, load: loadEnvironments } = useEnvironmentStore();
+  const { collections, load: loadCollections } = useCollectionStore();
+  const { environments, load: loadEnvironments, defaultEnvironmentId } = useEnvironmentStore();
+  const openEndpoint = useEditorStore((s) => s.openEndpoint);
+  const setActiveScreen = useUiStore((s) => s.setActiveScreen);
 
   useEffect(() => {
     void loadCollections();
@@ -79,15 +72,15 @@ export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({
             Welcome to Parallax
           </h1>
           <p className="font-body-md text-body-md text-on-surface-variant max-w-xl">
-            Send requests through the Rust engine, compare two environments side by side, and diff
-            any two JSON documents semantically.
+            Send requests through the Rust engine, compare environments side by side, and diff any
+            two JSON documents semantically.
           </p>
         </header>
 
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-md md:gap-lg">
           <ActionCard
             primary
-            onClick={() => onNavigate?.('request_editor')}
+            onClick={() => setActiveScreen('request_editor')}
             icon="add"
             iconClass=""
             title="New HTTP Request"
@@ -101,18 +94,18 @@ export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({
             subtitle="Postman v2.x collection JSON."
           />
           <ActionCard
-            onClick={() => onNavigate?.('environments')}
+            onClick={() => setActiveScreen('environments')}
             icon="cloud_sync"
             iconClass="text-secondary"
             title="Create Environment"
-            subtitle="Base URLs and variables."
+            subtitle="Base URLs, variables, or Postman import."
           />
           <ActionCard
-            onClick={() => onNavigate?.('multi_window')}
+            onClick={() => setActiveScreen('multi_window')}
             icon="compare"
             iconClass="text-on-surface"
-            title="Compare Two APIs"
-            subtitle="Run both sides and diff them."
+            title="Compare APIs"
+            subtitle="Side-by-side windows with semantic diff."
           />
         </section>
 
@@ -123,7 +116,7 @@ export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({
                 Recent Comparisons
               </h2>
               <button
-                onClick={() => onNavigate?.('history')}
+                onClick={() => setActiveScreen('history')}
                 className="font-label-md text-label-md text-primary hover:underline"
               >
                 View All
@@ -138,14 +131,14 @@ export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({
                 recent.map((item) => (
                   <button
                     key={item.id}
-                    onClick={() => onNavigate?.('history')}
+                    onClick={() => setActiveScreen('history')}
                     className="flex items-center gap-md px-md py-sm hover:bg-surface-container-highest transition-colors border-b border-outline-variant last:border-0 text-left group"
                   >
                     <div className="w-16 shrink-0">
                       <span
-                        className={`font-code-sm text-code-sm font-bold uppercase ${
-                          METHOD_COLOR[item.method] ?? 'text-on-surface-variant'
-                        }`}
+                        className={`font-code-sm text-code-sm font-bold uppercase ${methodClass(
+                          item.method
+                        )}`}
                       >
                         {item.method || 'JSON'}
                       </span>
@@ -182,8 +175,8 @@ export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({
                   key={c.id}
                   onClick={() => {
                     if (c.endpoints[0]) {
-                      select({ collectionId: c.id, endpointId: c.endpoints[0].id });
-                      onNavigate?.('request_editor');
+                      openEndpoint(c.id, c.endpoints[0], defaultEnvironmentId());
+                      setActiveScreen('request_editor');
                     }
                   }}
                   className="flex items-center p-md rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-highest hover:border-outline transition-all text-left gap-md group"

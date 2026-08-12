@@ -12,6 +12,12 @@ pub struct CollectionEndpoint {
     pub headers: Vec<HeaderPair>,
     pub body: Option<String>,
     pub folder: String,
+    /// Postman-style scripts (frontend executes them; imported from Postman's
+    /// `event` blocks when present).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pre_request_script: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub test_script: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

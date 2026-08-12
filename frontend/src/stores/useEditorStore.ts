@@ -11,8 +11,15 @@ import {
 } from '../api/client';
 import { parseRequestSpec, specFromEndpoint } from '../features/collections/endpointSpec';
 import { CollectionEndpoint } from '../types/collection';
+import {
+  TestResult,
+  runPreRequestScript,
+  runTestScript,
+} from '../features/request-editor/scripting';
+import { useEnvironmentStore } from './useEnvironmentStore';
+import { EnvironmentEntity } from '../types/environment';
 
-export type RequestPanel = 'params' | 'headers' | 'auth' | 'body';
+export type RequestPanel = 'params' | 'headers' | 'auth' | 'body' | 'scripts';
 
 /** Where a tab's request lives in a collection, when it was saved/loaded. */
 export interface TabBinding {
@@ -31,6 +38,8 @@ export interface EditorTab {
   activePanel: RequestPanel;
   /** Set when the tab was opened from history and shows a recorded response. */
   replayNote: string | null;
+  /** Results from the tab's test script for the latest send. */
+  testResults: TestResult[] | null;
 }
 
 let tabCounter = 0;
@@ -47,8 +56,38 @@ function makeTab(partial: Partial<EditorTab> = {}): EditorTab {
     binding: null,
     activePanel: 'params',
     replayNote: null,
+    testResults: null,
     ...partial,
   };
+}
+
+/** The environment a request resolves against, from the environment store. */
+function environmentOf(spec: RequestSpec): EnvironmentEntity | null {
+  if (!spec.environment_id) return null;
+  return (
+    useEnvironmentStore.getState().environments.find((e) => e.id === spec.environment_id) ??
+    null
+  );
+}
+
+/** Persist pm.environment.set(...) updates back to the environment. */
+async function persistEnvUpdates(
+  env: EnvironmentEntity | null,
+  updates: Record<string, string>
+) {
+  if (!env || Object.keys(updates).length === 0) return;
+  const variables = [...env.variables];
+  Object.entries(updates).forEach(([key, value]) => {
+    const existing = variables.find((v) => v.key === key);
+    if (existing) existing.value = value;
+    else variables.push({ key, value, enabled: true, secret: false });
+  });
+  await useEnvironmentStore.getState().update(env.id, {
+    name: env.name,
+    base_url: env.base_url,
+    is_default: env.is_default,
+    variables,
+  });
 }
 
 const failureResponse = (request: RequestSpec, message: string): ExecutedResponse => ({
@@ -83,6 +122,8 @@ interface EditorState {
   send: (id: string) => Promise<void>;
   markSaved: (id: string, binding: TabBinding, title: string) => void;
   unbindCollection: (collectionId: string) => void;
+  unbindEndpoints: (collectionId: string, endpointIds: number[]) => void;
+  retitleBoundTab: (collectionId: string, endpointId: number, title: string) => void;
 }
 
 export const useEditorStore = create<EditorState>((set, get) => {
@@ -182,10 +223,41 @@ export const useEditorStore = create<EditorState>((set, get) => {
     send: async (id) => {
       const tab = get().tabs.find((t) => t.id === id);
       if (!tab || tab.running) return;
-      patchTab(id, { running: true, replayNote: null });
+      patchTab(id, { running: true, replayNote: null, testResults: null });
       try {
-        const result = await executeRequest(tab.request, 'editor');
-        patchTab(id, { response: result.response });
+        const env = environmentOf(tab.request);
+
+        // Pre-request script may mutate a copy of the request; a script error
+        // aborts the send, Postman-style.
+        const pre = runPreRequestScript(tab.request, env);
+        if (pre.error) {
+          patchTab(id, {
+            response: failureResponse(
+              tab.request,
+              `Pre-request script failed: ${pre.error}`
+            ),
+          });
+          return;
+        }
+        void persistEnvUpdates(env, pre.envUpdates);
+
+        const result = await executeRequest(pre.spec, 'editor');
+
+        // Test script runs against the received response.
+        const tests = runTestScript(tab.request, env, result.response);
+        void persistEnvUpdates(environmentOf(tab.request), tests.envUpdates);
+
+        const results: TestResult[] = tests.error
+          ? [
+              ...tests.results,
+              { name: 'Test script error', passed: false, error: tests.error },
+            ]
+          : tests.results;
+
+        patchTab(id, {
+          response: result.response,
+          testResults: results.length > 0 ? results : null,
+        });
       } catch (err) {
         patchTab(id, {
           response: failureResponse(
@@ -205,6 +277,27 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set((s) => ({
         tabs: s.tabs.map((t) =>
           t.binding?.collectionId === collectionId ? { ...t, binding: null, dirty: true } : t
+        ),
+      })),
+
+    /** Specific requests were deleted — only their tabs revert to scratch. */
+    unbindEndpoints: (collectionId, endpointIds) =>
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.binding?.collectionId === collectionId &&
+          endpointIds.includes(t.binding.endpointId)
+            ? { ...t, binding: null, dirty: true }
+            : t
+        ),
+      })),
+
+    /** A request was renamed in its collection — keep its open tab in sync. */
+    retitleBoundTab: (collectionId, endpointId, title) =>
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.binding?.collectionId === collectionId && t.binding.endpointId === endpointId
+            ? { ...t, title }
+            : t
         ),
       })),
   };

@@ -42,6 +42,9 @@ export interface RequestSpec {
   environment_id: string | null;
   variables: Record<string, string>;
   label: string;
+  /** Postman-style scripts, run by the frontend sandbox around the send. */
+  pre_request_script: string;
+  test_script: string;
 }
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
@@ -56,6 +59,8 @@ export const createRequestSpec = (overrides: Partial<RequestSpec> = {}): Request
   environment_id: null,
   variables: {},
   label: '',
+  pre_request_script: '',
+  test_script: '',
   ...overrides,
 });
 

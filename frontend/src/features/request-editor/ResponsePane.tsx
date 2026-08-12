@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ExecutedResponse } from '../../types/request';
 import { JsonCodeEditor } from '../../components/common/JsonCodeEditor';
-import { AlertTriangle, Check, Copy } from 'lucide-react';
+import { TestResult } from './scripting';
+import { AlertTriangle, Check, CheckCircle2, Copy, XCircle } from 'lucide-react';
 
 interface ResponsePaneProps {
   response: ExecutedResponse | null;
@@ -9,9 +10,11 @@ interface ResponsePaneProps {
   compact?: boolean;
   /** Informational banner, e.g. "showing a recorded response from history". */
   note?: string | null;
+  /** Results from the request's test script; adds a Tests tab when present. */
+  testResults?: TestResult[] | null;
 }
 
-type ResponseTab = 'pretty' | 'raw' | 'headers';
+type ResponseTab = 'pretty' | 'raw' | 'headers' | 'tests';
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -41,6 +44,7 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({
   running,
   compact,
   note = null,
+  testResults = null,
 }) => {
   const [tab, setTab] = useState<ResponseTab>('pretty');
   const [copied, setCopied] = useState(false);
@@ -125,24 +129,46 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({
 
       {/* Tabs */}
       <div className="flex px-md border-b border-outline-variant bg-surface-container-low shrink-0 h-8">
-        {(['pretty', 'raw', 'headers'] as ResponseTab[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-sm h-full font-label-md text-label-md border-b-2 capitalize transition-colors flex items-center gap-xs ${
-              tab === t
-                ? 'text-primary border-primary'
-                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant border-transparent'
-            }`}
-          >
-            {t}
-            {t === 'headers' && response && response.headers.length > 0 && (
-              <span className="text-[10px] bg-surface-variant px-[4px] rounded">
-                {response.headers.length}
-              </span>
-            )}
-          </button>
-        ))}
+        {(
+          [
+            'pretty',
+            'raw',
+            'headers',
+            ...(testResults && testResults.length > 0 ? (['tests'] as const) : []),
+          ] as ResponseTab[]
+        ).map((t) => {
+          const passed = testResults?.filter((r) => r.passed).length ?? 0;
+          const total = testResults?.length ?? 0;
+          return (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`px-sm h-full font-label-md text-label-md border-b-2 capitalize transition-colors flex items-center gap-xs ${
+                tab === t
+                  ? 'text-primary border-primary'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant border-transparent'
+              }`}
+            >
+              {t}
+              {t === 'headers' && response && response.headers.length > 0 && (
+                <span className="text-[10px] bg-surface-variant px-[4px] rounded">
+                  {response.headers.length}
+                </span>
+              )}
+              {t === 'tests' && (
+                <span
+                  className={`text-[10px] px-[4px] rounded font-mono ${
+                    passed === total
+                      ? 'bg-emerald-400/15 text-emerald-400'
+                      : 'bg-error/15 text-error'
+                  }`}
+                >
+                  {passed}/{total}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* Body */}
@@ -155,6 +181,32 @@ export const ResponsePane: React.FC<ResponsePaneProps> = ({
         ) : !response ? (
           <div className="flex-1 flex items-center justify-center text-on-surface-variant font-mono text-xs">
             {running ? 'Waiting for the server…' : 'The response body will appear here.'}
+          </div>
+        ) : tab === 'tests' && testResults ? (
+          <div className="flex-1 overflow-auto flex flex-col divide-y divide-outline-variant/40">
+            {testResults.map((r, i) => (
+              <div key={i} className="flex items-start gap-2 px-md py-2 select-text">
+                {r.passed ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="w-4 h-4 text-error shrink-0 mt-0.5" />
+                )}
+                <div className="flex flex-col min-w-0">
+                  <span
+                    className={`font-body-md text-body-sm font-semibold ${
+                      r.passed ? 'text-on-surface' : 'text-error'
+                    }`}
+                  >
+                    {r.name}
+                  </span>
+                  {r.error && (
+                    <span className="font-mono text-[11px] text-error/90 break-words">
+                      {r.error}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         ) : tab === 'headers' ? (
           <div className="flex-1 overflow-auto font-mono text-xs">

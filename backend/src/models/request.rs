@@ -93,6 +93,12 @@ pub struct RequestSpec {
     /// Display label used by comparison history (e.g. "Production v2").
     #[serde(default)]
     pub label: String,
+    /// Postman-style scripts. Executed by the frontend sandbox; carried here so
+    /// they survive history round-trips and collection saves.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pre_request_script: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub test_script: String,
 }
 
 fn default_method() -> String {
@@ -111,6 +117,8 @@ impl Default for RequestSpec {
             environment_id: None,
             variables: HashMap::new(),
             label: String::new(),
+            pre_request_script: String::new(),
+            test_script: String::new(),
         }
     }
 }

@@ -9,6 +9,8 @@ export interface CollectionEndpoint {
   headers: HeaderPair[];
   body?: string | null;
   folder: string;
+  pre_request_script?: string;
+  test_script?: string;
 }
 
 export interface Collection {

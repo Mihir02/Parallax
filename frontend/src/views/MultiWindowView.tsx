@@ -10,7 +10,7 @@ import {
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
 import { useCollectionStore } from '../stores/useCollectionStore';
 import { specFromEndpoint } from '../features/collections/endpointSpec';
-import { GitCompareArrows, Plus, RefreshCw, X } from 'lucide-react';
+import { CopyPlus, GitCompareArrows, Plus, RefreshCw, X } from 'lucide-react';
 
 /** Accent colors cycled across windows so sides stay tellable-apart. */
 const ACCENTS = ['bg-error', 'bg-primary', 'bg-tertiary', 'bg-secondary'];
@@ -32,6 +32,7 @@ export const MultiWindowView: React.FC = () => {
   const windows = useMultiWindowStore((s) => s.windows);
   const pairs = useMultiWindowStore((s) => s.pairs);
   const addWindow = useMultiWindowStore((s) => s.addWindow);
+  const mirrorToNext = useMultiWindowStore((s) => s.mirrorToNext);
   const closeWindow = useMultiWindowStore((s) => s.closeWindow);
   const updateRequest = useMultiWindowStore((s) => s.updateRequest);
   const setLabel = useMultiWindowStore((s) => s.setLabel);
@@ -54,6 +55,25 @@ export const MultiWindowView: React.FC = () => {
   const pairList = Object.values(pairs);
   const anyComparing = pairList.some((p) => p.comparing);
 
+  /** True while the window still carries a name we assigned, not the user. */
+  const isAutoLabel = (label: string) =>
+    DEFAULT_LABEL.test(label) ||
+    environments.some((e) => e.name === label) ||
+    collections.some((c) => c.endpoints.some((ep) => ep.name === label));
+
+  /**
+   * Route request edits through here so choosing an environment renames the
+   * window after it (Prod / Staging / …) while auto-assigned names last.
+   */
+  const handleRequestChange = (windowId: string, next: Parameters<typeof updateRequest>[1]) => {
+    const win = windows.find((w) => w.id === windowId);
+    if (win && next.environment_id !== win.request.environment_id && isAutoLabel(win.label)) {
+      const env = environments.find((e) => e.id === next.environment_id);
+      if (env) setLabel(windowId, env.name);
+    }
+    updateRequest(windowId, next);
+  };
+
   /** Load a saved collection request into a window. */
   const loadEndpointInto = (windowId: string, ref: string) => {
     const [collectionId, endpointIdRaw] = ref.split(':');
@@ -68,7 +88,18 @@ export const MultiWindowView: React.FC = () => {
     );
     updateRequest(windowId, spec);
     // Adopt the request's name unless the user already renamed the window.
-    if (DEFAULT_LABEL.test(win.label)) setLabel(windowId, endpoint.name || win.label);
+    if (isAutoLabel(win.label)) setLabel(windowId, endpoint.name || win.label);
+  };
+
+  /** One click, every adjacent pair compared. */
+  const compareAll = () => {
+    for (let i = 0; i < windows.length - 1; i += 1) {
+      const left = windows[i];
+      const right = windows[i + 1];
+      if (left.request.url.trim() && right.request.url.trim()) {
+        void comparePair(left.id, right.id, true);
+      }
+    }
   };
 
   /** Drag handler for the boundary between windows[i] and windows[i+1]. */
@@ -100,18 +131,30 @@ export const MultiWindowView: React.FC = () => {
           </span>
           {anyComparing && <RefreshCw className="w-3 h-3 animate-spin text-secondary" />}
         </div>
-        <button
-          onClick={addWindow}
-          disabled={windows.length >= MAX_WINDOWS}
-          title={
-            windows.length >= MAX_WINDOWS
-              ? `Up to ${MAX_WINDOWS} windows`
-              : 'Add another request window'
-          }
-          className="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md disabled:opacity-40"
-        >
-          <Plus className="w-3 h-3" /> Add window
-        </button>
+        <div className="flex items-center gap-sm">
+          {windows.length >= 3 && (
+            <button
+              onClick={compareAll}
+              disabled={anyComparing}
+              title="Compare every adjacent pair of windows at once"
+              className="flex items-center gap-1 px-2 py-0.5 rounded border border-secondary/40 bg-secondary/10 text-secondary hover:bg-secondary/20 transition-colors font-label-md text-label-md disabled:opacity-40"
+            >
+              <GitCompareArrows className="w-3 h-3" /> Compare all
+            </button>
+          )}
+          <button
+            onClick={addWindow}
+            disabled={windows.length >= MAX_WINDOWS}
+            title={
+              windows.length >= MAX_WINDOWS
+                ? `Up to ${MAX_WINDOWS} windows`
+                : 'Add another window (starts as a copy of the last one — just switch its environment)'
+            }
+            className="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md disabled:opacity-40"
+          >
+            <Plus className="w-3 h-3" /> Add window
+          </button>
+        </div>
       </div>
 
       <SplitPane
@@ -173,6 +216,19 @@ export const MultiWindowView: React.FC = () => {
                     </select>
                   )}
 
+                  <button
+                    onClick={() => mirrorToNext(win.id)}
+                    disabled={
+                      i === windows.length - 1 &&
+                      windows.length >= MAX_WINDOWS
+                    }
+                    title="Mirror this request into the next window (keeps that window's environment)"
+                    aria-label={`Mirror ${win.label} to the next window`}
+                    className="text-on-surface-variant hover:text-primary transition-colors shrink-0 disabled:opacity-40"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" />
+                  </button>
+
                   {windows.length > 2 && (
                     <button
                       onClick={() => closeWindow(win.id)}
@@ -187,7 +243,7 @@ export const MultiWindowView: React.FC = () => {
 
                 <RequestEditor
                   request={win.request}
-                  onChange={(next) => updateRequest(win.id, next)}
+                  onChange={(next) => handleRequestChange(win.id, next)}
                   environments={environments}
                   response={win.response}
                   running={win.running}
@@ -219,9 +275,13 @@ export const MultiWindowView: React.FC = () => {
             <div className="flex-1 flex items-center justify-center flex-col gap-2 text-on-surface-variant font-mono text-xs text-center p-4">
               <GitCompareArrows className="w-5 h-5 text-secondary opacity-60" />
               <span>
-                Configure the windows above, then press the compare button between two of them.
+                Use <span className="text-on-surface">Load…</span> to pull a saved request into a
+                window (or type one), pick each window's environment, then press the round
+                compare button on the seam between them.
                 <br />
-                Each compared pair gets its own collapsible panel here.
+                <span className="text-on-surface-variant/70">
+                  Tip: “Add window” clones the last window — just switch its environment.
+                </span>
               </span>
             </div>
           ) : (

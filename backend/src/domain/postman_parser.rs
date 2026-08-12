@@ -118,6 +118,9 @@ impl PostmanParser {
                     }
                 });
 
+                // Postman scripts ride along in `event` blocks.
+                let (pre_request_script, test_script) = Self::extract_scripts(it);
+
                 let ep = CollectionEndpoint {
                     id: endpoints.len(),
                     name,
@@ -127,10 +130,45 @@ impl PostmanParser {
                     headers,
                     body,
                     folder: folders.join(" / "),
+                    pre_request_script,
+                    test_script,
                 };
                 endpoints.push(ep);
             }
         }
+    }
+
+    /// Pull `prerequest` / `test` script bodies from a Postman item's events.
+    fn extract_scripts(item: &Value) -> (String, String) {
+        let mut pre = String::new();
+        let mut test = String::new();
+
+        if let Some(events) = item.get("event").and_then(|e| e.as_array()) {
+            for ev in events {
+                let listen = ev.get("listen").and_then(|l| l.as_str()).unwrap_or("");
+                let code = ev
+                    .get("script")
+                    .and_then(|s| s.get("exec"))
+                    .and_then(|e| e.as_array())
+                    .map(|lines| {
+                        lines
+                            .iter()
+                            .filter_map(|l| l.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                    .unwrap_or_default();
+                if code.trim().is_empty() {
+                    continue;
+                }
+                match listen {
+                    "prerequest" => pre = code,
+                    "test" => test = code,
+                    _ => {}
+                }
+            }
+        }
+        (pre, test)
     }
 
     fn extract_path(url_val: Option<&Value>) -> (String, String) {

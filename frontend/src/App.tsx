@@ -135,26 +135,15 @@ export const App: React.FC = () => {
             })}
           </nav>
 
-          {/* Collections tree */}
-          {!sidebarCollapsed && (
-            <div className="flex-1 overflow-y-auto flex flex-col py-sm min-h-0">
-              <div className="px-sm flex items-center justify-between mb-sm mt-xs shrink-0">
-                <span className="font-label-md text-label-md font-bold text-on-surface-variant uppercase tracking-wider">
-                  Collections
-                </span>
-                <button
-                  onClick={() => setImportOpen(true)}
-                  title="Import a Postman collection"
-                  aria-label="Import a Postman collection"
-                  className="text-on-surface-variant hover:text-on-surface"
-                >
-                  <span className="material-symbols-outlined text-[16px]">add</span>
-                </button>
-              </div>
-              <CollectionTree onSelectEndpoint={() => setActiveScreen('request_editor')} />
-            </div>
+          {/* Collections tree (renders its own header + context menus) */}
+          {!sidebarCollapsed ? (
+            <CollectionTree
+              onSelectEndpoint={() => setActiveScreen('request_editor')}
+              onImport={() => setImportOpen(true)}
+            />
+          ) : (
+            <div className="flex-1" />
           )}
-          {sidebarCollapsed && <div className="flex-1" />}
 
           {/* Footer actions — stack vertically when collapsed */}
           <div

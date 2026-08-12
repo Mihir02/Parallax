@@ -9,6 +9,18 @@ import {
   executeRequest,
 } from '../api/client';
 import { parseRequestSpec } from '../features/collections/endpointSpec';
+import { runPreRequestScript } from '../features/request-editor/scripting';
+import { useEnvironmentStore } from './useEnvironmentStore';
+
+/** Apply a window's pre-request script; null spec means the send must abort. */
+function applyPreRequest(spec: RequestSpec): { spec: RequestSpec | null; error: string | null } {
+  const env =
+    useEnvironmentStore.getState().environments.find((e) => e.id === spec.environment_id) ??
+    null;
+  const outcome = runPreRequestScript(spec, env);
+  if (outcome.error) return { spec: null, error: outcome.error };
+  return { spec: outcome.spec, error: null };
+}
 
 export const MAX_WINDOWS = 4;
 
@@ -87,6 +99,7 @@ interface MultiWindowState {
   windows: CompareWindow[];
   pairs: Record<string, PairResult>;
   addWindow: () => void;
+  mirrorToNext: (sourceId: string) => void;
   closeWindow: (id: string) => void;
   updateRequest: (id: string, next: RequestSpec) => void;
   setLabel: (id: string, label: string) => void;
@@ -120,10 +133,52 @@ export const useMultiWindowStore = create<MultiWindowState>((set, get) => {
       set((s) => {
         if (s.windows.length >= MAX_WINDOWS) return s;
         const win = makeWindow(s.windows.length);
-        // Inherit the neighbor's environment so relative URLs keep working.
-        const neighborEnv = s.windows[s.windows.length - 1]?.request.environment_id ?? null;
-        win.request = { ...win.request, environment_id: neighborEnv };
+        // Clone the last *configured* window: the dominant workflow is "same
+        // request against another environment", so a new window starts as a
+        // ready-to-tweak copy instead of a blank form.
+        const source =
+          [...s.windows].reverse().find((w) => w.request.url.trim()) ??
+          s.windows[s.windows.length - 1];
+        if (source) {
+          win.request = JSON.parse(JSON.stringify(source.request)) as RequestSpec;
+        }
         return { windows: normalized([...s.windows, win]) };
+      });
+    },
+
+    /**
+     * Mirror a window's request into its right-hand neighbor (creating one at
+     * the end if needed). The neighbor keeps its own environment when it has
+     * chosen a different one — that's the whole point of mirroring.
+     */
+    mirrorToNext: (sourceId) => {
+      set((s) => {
+        const idx = s.windows.findIndex((w) => w.id === sourceId);
+        if (idx === -1) return s;
+        const source = s.windows[idx];
+        const copy = (targetEnv: string | null): RequestSpec => {
+          const cloned = JSON.parse(JSON.stringify(source.request)) as RequestSpec;
+          if (targetEnv && targetEnv !== source.request.environment_id) {
+            cloned.environment_id = targetEnv;
+          }
+          return cloned;
+        };
+
+        if (idx === s.windows.length - 1) {
+          if (s.windows.length >= MAX_WINDOWS) return s;
+          const win = makeWindow(s.windows.length);
+          win.request = copy(null);
+          return { windows: normalized([...s.windows, win]) };
+        }
+
+        const target = s.windows[idx + 1];
+        return {
+          windows: s.windows.map((w) =>
+            w.id === target.id
+              ? { ...w, request: copy(target.request.environment_id) }
+              : w
+          ),
+        };
       });
     },
 
@@ -161,7 +216,17 @@ export const useMultiWindowStore = create<MultiWindowState>((set, get) => {
       if (!win || win.running) return;
       patchWindow(id, { running: true });
       try {
-        const result = await executeRequest(win.request, 'multi_window');
+        const pre = applyPreRequest(win.request);
+        if (!pre.spec) {
+          patchWindow(id, {
+            response: failureResponse(
+              win.request,
+              `Pre-request script failed: ${pre.error}`
+            ),
+          });
+          return;
+        }
+        const result = await executeRequest(pre.spec, 'multi_window');
         patchWindow(id, { response: result.response });
       } catch (err) {
         patchWindow(id, {
@@ -205,9 +270,21 @@ export const useMultiWindowStore = create<MultiWindowState>((set, get) => {
       patchWindow(rightId, { running: true });
 
       try {
+        // Pre-request scripts run for both sides before the paired execution.
+        const preLeft = applyPreRequest(left.request);
+        const preRight = applyPreRequest(right.request);
+        const scriptError = preLeft.error ?? preRight.error;
+        if (!preLeft.spec || !preRight.spec) {
+          patchPair(key, {
+            diffError: `Pre-request script failed: ${scriptError}`,
+            comparing: false,
+          });
+          return;
+        }
+
         const result = await compareRequests({
-          left: left.request,
-          right: right.request,
+          left: preLeft.spec,
+          right: preRight.spec,
           left_label: left.label,
           right_label: right.label,
           overrides,

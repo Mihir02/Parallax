@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { RequestEditor } from '../features/request-editor/RequestEditor';
 import { EditorTabBar } from '../features/request-editor/EditorTabBar';
 import { SaveRequestDialog } from '../features/collections/SaveRequestDialog';
+import { CodeSnippetDialog } from '../features/request-editor/CodeSnippetDialog';
 import { endpointFromSpec } from '../features/collections/endpointSpec';
 import { useEditorStore } from '../stores/useEditorStore';
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
 import { useCollectionStore } from '../stores/useCollectionStore';
-import { Save, Trash2 } from 'lucide-react';
+import { Code2, Save, Trash2 } from 'lucide-react';
 
 /**
  * The Editor screen: a tab bar of open requests over the shared RequestEditor.
@@ -31,6 +32,7 @@ export const RequestEditorView: React.FC = () => {
   const tab = tabs.find((t) => t.id === activeTabId) ?? tabs[0] ?? null;
 
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [codeDialogOpen, setCodeDialogOpen] = useState(false);
 
   useEffect(() => {
     void loadEnvironments();
@@ -101,8 +103,16 @@ export const RequestEditorView: React.FC = () => {
         onPanelChange={(p) => setActivePanel(tab.id, p)}
         splitStorageKey="editor.configResponse"
         responseNote={tab.replayNote}
+        testResults={tab.testResults}
         actions={
           <div className="flex items-center gap-xs">
+            <button
+              onClick={() => setCodeDialogOpen(true)}
+              title="Copy this request as code (cURL, Python, Rust, …)"
+              className="p-1.5 rounded border border-outline-variant text-on-surface-variant hover:text-primary hover:border-primary/50 transition-colors"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+            </button>
             {tab.binding && (
               <button
                 onClick={() => void handleDeleteFromCollection()}
@@ -139,6 +149,15 @@ export const RequestEditorView: React.FC = () => {
         isOpen={saveDialogOpen}
         onClose={() => setSaveDialogOpen(false)}
         tabId={tab.id}
+      />
+
+      <CodeSnippetDialog
+        isOpen={codeDialogOpen}
+        onClose={() => setCodeDialogOpen(false)}
+        request={tab.request}
+        environment={
+          environments.find((e) => e.id === tab.request.environment_id) ?? null
+        }
       />
     </main>
   );

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PairResult, pairKeyOf, useMultiWindowStore } from '../../stores/useMultiWindowStore';
 import { DiffViewer } from '../comparison/DiffViewer';
 import { collectDiffNodes } from '../comparison/diffNavigation';
@@ -21,37 +21,43 @@ interface PairComparisonPanelProps {
 
 const DEFAULT_BODY_HEIGHT = 380;
 
-const SummaryCard: React.FC<{
+/** One side of the pair, condensed to a dot + label + status/time/size. */
+const SideChip: React.FC<{
   label: string;
-  status: number;
-  timeMs: number;
-  sizeBytes: number;
-  url: string;
-  accentClass: string;
-}> = ({ label, status, timeMs, sizeBytes, url, accentClass }) => (
-  <div
-    className={`flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant rounded border-t-2 ${accentClass} px-sm py-1.5 flex flex-col gap-0.5`}
+  dotClass: string;
+  status?: number;
+  timeMs?: number;
+  sizeBytes?: number;
+  url?: string;
+}> = ({ label, dotClass, status, timeMs, sizeBytes, url }) => (
+  <span
+    className="flex items-center gap-1.5 min-w-0 font-mono text-[11px]"
+    title={url || undefined}
   >
-    <div className="flex items-center justify-between gap-sm">
-      <span className="font-label-md text-label-md font-bold text-on-surface truncate">
-        {label}
-      </span>
-      <span className="flex items-center gap-2 font-mono text-[11px] shrink-0">
-        <span className={`font-bold ${statusColor(status)}`}>
-          {status === 0 ? 'Failed' : status}
-        </span>
-        <span className="text-on-surface-variant">{timeMs} ms</span>
-        <span className="text-on-surface-variant">{formatBytes(sizeBytes)}</span>
-      </span>
-    </div>
-    <span className="font-mono text-[10px] text-on-surface-variant truncate" title={url}>
-      {url}
+    <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+    <span className="font-label-md text-label-md font-bold text-on-surface truncate max-w-[180px]">
+      {label}
     </span>
-  </div>
+    {status !== undefined && (
+      <>
+        <span className={`font-bold shrink-0 ${statusColor(status)}`}>
+          {status === 0 ? 'failed' : status}
+        </span>
+        {timeMs !== undefined && (
+          <span className="text-on-surface-variant shrink-0">{timeMs} ms</span>
+        )}
+        {sizeBytes !== undefined && (
+          <span className="text-on-surface-variant shrink-0 hidden lg:inline">
+            {formatBytes(sizeBytes)}
+          </span>
+        )}
+      </>
+    )}
+  </span>
 );
 
 /**
- * One compared pair: summary header (always visible) over a collapsible,
+ * One compared pair: a compact single-line header over a collapsible,
  * resizable diff body. Memoized so toggling one panel doesn't re-render the
  * (potentially huge) trees of its siblings.
  */
@@ -78,6 +84,7 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
     // maximize to fill most of the viewport.
     const [bodyHeight, setBodyHeight] = useState(DEFAULT_BODY_HEIGHT);
     const [maximized, setMaximized] = useState(false);
+    const sectionRef = useRef<HTMLElement>(null);
     const bodyRef = useRef<HTMLDivElement>(null);
     const resize = useDragResize((_x, clientY) => {
       const top = bodyRef.current?.getBoundingClientRect().top;
@@ -85,6 +92,14 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
       setMaximized(false);
       setBodyHeight(Math.min(window.innerHeight - 160, Math.max(200, clientY - top)));
     });
+
+    // A freshly-started comparison pulls its panel into view, so pressing the
+    // compare button always shows where the result is landing.
+    useEffect(() => {
+      if (pair.comparing) {
+        sectionRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }, [pair.comparing]);
 
     if (leftLabel === null || rightLabel === null) return null;
 
@@ -105,11 +120,17 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
       );
     };
 
+    const iconButton =
+      'p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors shrink-0 disabled:opacity-40';
+
     return (
-      <section className="flex flex-col border border-outline-variant rounded bg-surface min-h-0 shrink-0">
-        {/* Header row: cards + differences chip + controls */}
-        {/* <header
-          className="flex items-center gap-sm px-sm py-1.5 cursor-pointer select-none shrink-0"
+      <section
+        ref={sectionRef}
+        className="flex flex-col border border-outline-variant rounded bg-surface min-h-0 shrink-0"
+      >
+        {/* Compact one-line header */}
+        <header
+          className="h-8 flex items-center gap-sm px-sm cursor-pointer select-none shrink-0 hover:bg-surface-container-low/50 transition-colors"
           onClick={() => togglePairCollapsed(key)}
           title={pair.collapsed ? 'Expand comparison' : 'Collapse comparison'}
         >
@@ -119,30 +140,25 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
             }`}
           />
 
-          {summary ? (
-            <div className="flex items-center gap-sm flex-1 min-w-0">
-              <SummaryCard
-                label={summary.leftLabel}
-                status={summary.statusA}
-                timeMs={summary.timeAMs}
-                sizeBytes={summary.sizeA}
-                url={summary.urlA}
-                accentClass="border-t-error"
-              />
-              <SummaryCard
-                label={summary.rightLabel}
-                status={summary.statusB}
-                timeMs={summary.timeBMs}
-                sizeBytes={summary.sizeB}
-                url={summary.urlB}
-                accentClass="border-t-primary"
-              />
-            </div>
-          ) : (
-            <span className="flex-1 font-label-md text-label-md text-on-surface-variant">
-              {leftLabel} ↔ {rightLabel}
-            </span>
-          )}
+          <div className="flex items-center gap-sm flex-1 min-w-0">
+            <SideChip
+              label={summary?.leftLabel ?? leftLabel}
+              dotClass="bg-error"
+              status={summary?.statusA}
+              timeMs={summary?.timeAMs}
+              sizeBytes={summary?.sizeA}
+              url={summary?.urlA}
+            />
+            <span className="text-on-surface-variant/60 shrink-0">⇄</span>
+            <SideChip
+              label={summary?.rightLabel ?? rightLabel}
+              dotClass="bg-primary"
+              status={summary?.statusB}
+              timeMs={summary?.timeBMs}
+              sizeBytes={summary?.sizeB}
+              url={summary?.urlB}
+            />
+          </div>
 
           {pair.comparing ? (
             <span className="flex items-center gap-1 font-mono text-[11px] text-on-surface-variant shrink-0">
@@ -156,7 +172,7 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
             ) : (
               <span className="flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/30 bg-amber-400/10 text-amber-400 font-mono text-[11px] shrink-0">
                 <AlertTriangle className="w-3 h-3" /> {totalChanges}{' '}
-                {totalChanges === 1 ? 'difference' : 'differences'}
+                {totalChanges === 1 ? 'diff' : 'diffs'}
               </span>
             )
           ) : null}
@@ -168,10 +184,10 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
             }}
             disabled={pair.comparing}
             title="Re-run both requests and refresh this diff"
-            className="flex items-center gap-1 px-2 py-0.5 rounded border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md disabled:opacity-40 shrink-0"
+            aria-label="Refresh this comparison"
+            className={iconButton}
           >
-            <RefreshCw className={`w-3 h-3 ${pair.comparing ? 'animate-spin' : ''}`} />
-            Refresh
+            <RefreshCw className={`w-3.5 h-3.5 ${pair.comparing ? 'animate-spin' : ''}`} />
           </button>
 
           <button
@@ -182,9 +198,13 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
             }}
             title={maximized ? 'Restore panel size' : 'Expand the diff panel'}
             aria-label={maximized ? 'Restore panel size' : 'Expand the diff panel'}
-            className="text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
+            className={iconButton}
           >
-            {maximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {maximized ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
           </button>
 
           <button
@@ -194,11 +214,11 @@ export const PairComparisonPanel: React.FC<PairComparisonPanelProps> = React.mem
             }}
             title="Dismiss this comparison"
             aria-label="Dismiss this comparison"
-            className="text-on-surface-variant hover:text-error transition-colors shrink-0"
+            className={`${iconButton} hover:text-error`}
           >
             <X className="w-3.5 h-3.5" />
           </button>
-        </header> */}
+        </header>
 
         {pair.diffError && !pair.collapsed && (
           <div className="px-sm py-1.5 border-t border-outline-variant bg-error-container/20 text-error flex items-start gap-2 text-xs shrink-0">

@@ -12,8 +12,9 @@ import { AuthPanel } from './AuthPanel';
 import { ResponsePane } from './ResponsePane';
 import { SplitPane } from '../../components/common/SplitPane';
 import { methodClass } from './methodColors';
+import { TestResult } from './scripting';
 
-export type RequestTab = 'params' | 'headers' | 'auth' | 'body';
+export type RequestTab = 'params' | 'headers' | 'auth' | 'body' | 'scripts';
 
 interface RequestEditorProps {
   request: RequestSpec;
@@ -36,6 +37,8 @@ interface RequestEditorProps {
   splitStorageKey?: string;
   /** Banner shown above the response (e.g. "showing recorded response"). */
   responseNote?: string | null;
+  /** Results from the request's test script, shown in the response pane. */
+  testResults?: TestResult[] | null;
 }
 
 const countActive = (rows: KeyValue[]) => rows.filter((r) => r.enabled && r.key.trim()).length;
@@ -57,6 +60,7 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
   onPanelChange,
   splitStorageKey,
   responseNote = null,
+  testResults = null,
 }) => {
   const [internalPanel, setInternalPanel] = useState<RequestTab>('params');
   const tab = panel ?? internalPanel;
@@ -87,7 +91,15 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
     { id: 'headers', label: 'Headers', badge: countActive(request.headers) || undefined },
     { id: 'auth', label: 'Auth', dot: authIsSet(request.auth) },
     { id: 'body', label: 'Body', dot: request.body.mode !== 'none' },
+    {
+      id: 'scripts',
+      label: 'Scripts',
+      dot: Boolean(request.pre_request_script.trim() || request.test_script.trim()),
+    },
   ];
+
+  const scriptAreaClass =
+    'flex-1 w-full bg-surface p-panel-padding font-mono text-xs leading-[18px] text-on-surface outline-none resize-none placeholder:text-on-surface-variant/40 min-h-0';
 
   const configSection = (
     <div className="flex flex-col min-h-0 h-full border-b border-outline-variant bg-surface">
@@ -144,12 +156,54 @@ export const RequestEditor: React.FC<RequestEditorProps> = ({
             />
           </div>
         )}
+        {tab === 'scripts' && (
+          <div className="flex flex-col h-full min-h-0">
+            <div className="flex-1 flex flex-col min-h-0 border-b border-outline-variant">
+              <div className="px-panel-padding py-1.5 border-b border-outline-variant text-[11px] font-mono text-on-surface-variant shrink-0 flex items-center justify-between">
+                <span>Pre-request Script &middot; runs before the request is sent</span>
+                <span className="text-on-surface-variant/60">
+                  pm.environment.get/set &middot; pm.variables.set &middot; pm.request.headers.add
+                </span>
+              </div>
+              <textarea
+                value={request.pre_request_script}
+                onChange={(e) => patch({ pre_request_script: e.target.value })}
+                spellCheck={false}
+                placeholder={'// e.g.\npm.environment.set("todoId", 5);\npm.request.headers.add({ key: "X-Trace", value: "abc" });'}
+                aria-label="Pre-request script"
+                className={scriptAreaClass}
+              />
+            </div>
+            <div className="flex-1 flex flex-col min-h-0">
+              <div className="px-panel-padding py-1.5 border-b border-outline-variant text-[11px] font-mono text-on-surface-variant shrink-0 flex items-center justify-between">
+                <span>Tests &middot; run after the response arrives</span>
+                <span className="text-on-surface-variant/60">
+                  pm.test &middot; pm.expect &middot; pm.response.code/json()
+                </span>
+              </div>
+              <textarea
+                value={request.test_script}
+                onChange={(e) => patch({ test_script: e.target.value })}
+                spellCheck={false}
+                placeholder={'// e.g.\npm.test("status is 200", () => {\n  pm.expect(pm.response.code).to.equal(200);\n});\npm.test("has id", () => {\n  pm.expect(pm.response.json()).to.have.property("id");\n});'}
+                aria-label="Test script"
+                className={scriptAreaClass}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 
   const responseSection = (
-    <ResponsePane response={response} running={running} compact={compact} note={responseNote} />
+    <ResponsePane
+      response={response}
+      running={running}
+      compact={compact}
+      note={responseNote}
+      testResults={testResults}
+    />
   );
 
   return (

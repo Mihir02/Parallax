@@ -21,6 +21,8 @@ export function specFromEndpoint(
       : { mode: 'none' },
     environment_id: environmentId,
     label: endpoint.name,
+    pre_request_script: endpoint.pre_request_script ?? '',
+    test_script: endpoint.test_script ?? '',
   });
 }
 
@@ -54,6 +56,8 @@ export function endpointFromSpec(
       .map((h) => ({ key: h.key, value: h.value })),
     body: spec.body.mode === 'raw' && spec.body.content.trim() ? spec.body.content : null,
     folder: folder.trim(),
+    pre_request_script: spec.pre_request_script,
+    test_script: spec.test_script,
   };
 }
 

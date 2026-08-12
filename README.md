@@ -181,6 +181,25 @@ The Rust backend exposes the following REST API endpoints at `http://127.0.0.1:8
 
 ---
 
+## ☁️ Deploying to Render
+
+The repo ships a multi-stage `Dockerfile` (Node builds the frontend, Rust builds the
+backend, and the release binary serves both) plus a `render.yaml` blueprint.
+
+- One **Docker web service**; health check on `/healthz`; Render's `PORT` is honored
+  and `HOST=0.0.0.0`/`STATIC_DIR=/app/static` are set in the image.
+- **Free-plan caveat:** there is no persistent disk, so the SQLite database
+  (history, collections, environments) resets on every deploy or restart. On a paid
+  instance, attach a disk (e.g. `/var/data`) and set `DATABASE_URL=/var/data/parallax.db`.
+
+Local production mode works the same way:
+
+```bash
+STATIC_DIR=../frontend/dist HOST=0.0.0.0 cargo run --release
+```
+
+---
+
 ## 📄 License
 
 MIT License. Built for API developers and platform engineers.

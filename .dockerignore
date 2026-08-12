@@ -1,0 +1,9 @@
+.git
+backend/target
+backend/*.db
+frontend/node_modules
+frontend/dist
+design
+reference
+.antigravity
+*.md

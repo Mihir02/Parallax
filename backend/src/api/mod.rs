@@ -10,14 +10,33 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use std::path::Path;
 use tower_http::cors::{Any, CorsLayer};
+use tower_http::services::{ServeDir, ServeFile};
 
-pub fn create_router(db: Db) -> Router {
+/// Build the API router; when `static_dir` is set the built frontend is served
+/// from it, with unknown paths falling back to index.html (SPA routing).
+pub fn create_router(db: Db, static_dir: Option<&str>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods(Any)
         .allow_headers(Any);
 
+    let mut router = api_routes();
+
+    if let Some(dir) = static_dir {
+        // Unknown paths get index.html with a 200 so the SPA always loads.
+        // (`fallback` passes the response through; `not_found_service` would
+        // coerce it to 404.)
+        let index = Path::new(dir).join("index.html");
+        router = router
+            .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));
+    }
+
+    router.layer(cors).with_state(db)
+}
+
+fn api_routes() -> Router<Db> {
     Router::new()
         .route(
             "/healthz",
@@ -72,6 +91,4 @@ pub fn create_router(db: Db) -> Router {
             "/api/request-history/:id",
             get(request_history::handle_get).delete(request_history::handle_delete),
         )
-        .layer(cors)
-        .with_state(db)
 }

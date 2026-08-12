@@ -1,0 +1,14 @@
+# Render Blueprint — deploys Parallax as a single Docker web service.
+# The Rust binary serves both the API and the built frontend.
+services:
+  - type: web
+    name: parallax
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    # NOTE: the free plan has no persistent disk — SQLite data (history,
+    # collections, environments) resets on every deploy/restart. To keep data,
+    # move to a paid instance, attach a disk (e.g. mounted at /var/data), and
+    # set DATABASE_URL=/var/data/parallax.db.

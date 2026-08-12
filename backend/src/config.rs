@@ -3,11 +3,16 @@ use std::path::Path;
 pub struct Config {
     pub port: u16,
     pub db_path: String,
+    /// Bind address. Local dev stays loopback; hosting sets HOST=0.0.0.0.
+    pub host: String,
+    /// Directory of built frontend assets to serve; unset in local dev where
+    /// Vite serves the frontend itself.
+    pub static_dir: Option<String>,
 }
 
-/// Resolve a relative database path against a stable root instead of the
-/// process CWD. Launching `cargo run` from the repo root vs `backend/` used to
-/// silently create two different databases; anchoring fixes that.
+/// Resolve a relative path against a stable root instead of the process CWD.
+/// Launching `cargo run` from the repo root vs `backend/` used to silently
+/// create two different databases; anchoring fixes that.
 fn anchor_db_path(raw: &str) -> String {
     let p = Path::new(raw);
     if p.is_absolute() {
@@ -45,7 +50,19 @@ impl Config {
         let raw = std::env::var("DATABASE_URL").unwrap_or_else(|_| "parallax.db".to_string());
         let db_path = anchor_db_path(&raw);
 
-        Self { port, db_path }
+        let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+
+        let static_dir = std::env::var("STATIC_DIR")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| anchor_db_path(&s));
+
+        Self {
+            port,
+            db_path,
+            host,
+            static_dir,
+        }
     }
 }
 

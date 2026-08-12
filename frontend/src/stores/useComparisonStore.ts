@@ -1,35 +1,26 @@
 import { create } from 'zustand';
-import { ProxyExecuteResponse } from '../types/request';
 
 export type DiffFilter = 'all' | 'added' | 'removed' | 'modified' | 'structural';
 
 interface ComparisonState {
-  results: ProxyExecuteResponse | null;
-  running: boolean;
   filter: DiffFilter;
+  /** Array-matching strategy per array path, e.g. { "$.items": "sku" }. */
   keyOverrides: Record<string, string>;
-  expandedNodes: Record<string, boolean>;
-  activeView: 'single' | 'dashboard' | 'multi' | 'history';
-  setResults: (results: ProxyExecuteResponse | null) => void;
-  setRunning: (running: boolean) => void;
+  /** Node ids explicitly collapsed by the user; everything else is expanded. */
+  collapsedNodes: Record<string, boolean>;
   setFilter: (filter: DiffFilter) => void;
   setKeyOverride: (path: string, overrideKey: string) => void;
+  replaceKeyOverrides: (overrides: Record<string, string>) => void;
   toggleNode: (nodeId: string) => void;
-  setNodeExpanded: (nodeId: string, expanded: boolean) => void;
-  setActiveView: (view: 'single' | 'dashboard' | 'multi' | 'history') => void;
+  expandNodes: (nodeIds: string[]) => void;
   reset: () => void;
 }
 
 export const useComparisonStore = create<ComparisonState>((set) => ({
-  results: null,
-  running: false,
   filter: 'all',
   keyOverrides: {},
-  expandedNodes: {},
-  activeView: 'single',
+  collapsedNodes: {},
 
-  setResults: (results) => set({ results }),
-  setRunning: (running) => set({ running }),
   setFilter: (filter) => set({ filter }),
 
   setKeyOverride: (path, overrideKey) =>
@@ -37,26 +28,23 @@ export const useComparisonStore = create<ComparisonState>((set) => ({
       keyOverrides: { ...state.keyOverrides, [path]: overrideKey },
     })),
 
+  replaceKeyOverrides: (keyOverrides) => set({ keyOverrides }),
+
   toggleNode: (nodeId) =>
     set((state) => ({
-      expandedNodes: {
-        ...state.expandedNodes,
-        [nodeId]: !state.expandedNodes[nodeId],
+      collapsedNodes: {
+        ...state.collapsedNodes,
+        [nodeId]: !state.collapsedNodes[nodeId],
       },
     })),
 
-  setNodeExpanded: (nodeId, expanded) =>
-    set((state) => ({
-      expandedNodes: { ...state.expandedNodes, [nodeId]: expanded },
-    })),
-
-  setActiveView: (activeView) => set({ activeView }),
-
-  reset: () =>
-    set({
-      results: null,
-      running: false,
-      filter: 'all',
-      expandedNodes: {},
+  expandNodes: (nodeIds) =>
+    set((state) => {
+      if (nodeIds.length === 0) return state;
+      const collapsedNodes = { ...state.collapsedNodes };
+      nodeIds.forEach((id) => delete collapsedNodes[id]);
+      return { collapsedNodes };
     }),
+
+  reset: () => set({ filter: 'all', keyOverrides: {}, collapsedNodes: {} }),
 }));

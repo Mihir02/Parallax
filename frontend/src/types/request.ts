@@ -5,41 +5,85 @@ export interface HeaderPair {
   value: string;
 }
 
-export interface EndpointDefinition {
+/** A row in the Params / Headers tables. */
+export interface KeyValue {
+  key: string;
+  value: string;
+  enabled: boolean;
+  description: string;
+}
+
+export const emptyKeyValue = (): KeyValue => ({
+  key: '',
+  value: '',
+  enabled: true,
+  description: '',
+});
+
+export type AuthType = 'none' | 'bearer' | 'basic' | 'api_key';
+
+export type AuthSpec =
+  | { type: 'none' }
+  | { type: 'bearer'; token: string }
+  | { type: 'basic'; username: string; password: string }
+  | { type: 'api_key'; key: string; value: string; location: 'header' | 'query' };
+
+export type BodySpec =
+  | { mode: 'none' }
+  | { mode: 'raw'; content: string; content_type: string };
+
+export interface RequestSpec {
   method: string;
-  path: string;
-  query: string;
-  headers: HeaderPair[];
-  body?: string | null;
-}
-
-export interface EnvironmentConfig {
-  name: string;
-  base_url: string;
-  headers: HeaderPair[];
-}
-
-export interface ProxyExecuteRequest {
-  endpoint: EndpointDefinition;
-  env_a: EnvironmentConfig;
-  env_b: EnvironmentConfig;
+  url: string;
+  params: KeyValue[];
+  headers: KeyValue[];
+  auth: AuthSpec;
+  body: BodySpec;
+  environment_id: string | null;
   variables: Record<string, string>;
-  key_overrides: Record<string, string>;
+  label: string;
 }
 
-export interface SingleResponseInfo {
+export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
+
+export const createRequestSpec = (overrides: Partial<RequestSpec> = {}): RequestSpec => ({
+  method: 'GET',
+  url: '',
+  params: [],
+  headers: [],
+  auth: { type: 'none' },
+  body: { mode: 'none' },
+  environment_id: null,
+  variables: {},
+  label: '',
+  ...overrides,
+});
+
+export interface ExecutedResponse {
   status: number;
   status_text: string;
   time_ms: number;
   size_bytes: number;
   content_type: string;
+  headers: HeaderPair[];
   body: string;
-  error?: string | null;
+  error: string | null;
+  resolved_url: string;
+  method: string;
 }
 
-export interface ProxyExecuteResponse {
+export interface ExecuteRequestResponse {
   execution_id: string;
-  env_a_response: SingleResponseInfo;
-  env_b_response: SingleResponseInfo;
-  diff_tree?: DiffNode | null;
+  response: ExecutedResponse;
+}
+
+export interface CompareRequestsResponse {
+  execution_id: string;
+  left: ExecutedResponse;
+  right: ExecutedResponse;
+  left_label: string;
+  right_label: string;
+  diff_tree: DiffNode | null;
+  diff_error: string | null;
+  history_id: string | null;
 }

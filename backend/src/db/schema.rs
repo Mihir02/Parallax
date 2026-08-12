@@ -26,6 +26,9 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             left_json TEXT NOT NULL DEFAULT '',
             right_json TEXT NOT NULL DEFAULT '',
             array_strategy TEXT NOT NULL DEFAULT 'Auto',
+            overrides_json TEXT NOT NULL DEFAULT '{}',
+            left_request_json TEXT NOT NULL DEFAULT '',
+            right_request_json TEXT NOT NULL DEFAULT '',
             request_json TEXT NOT NULL DEFAULT '',
             response_json TEXT NOT NULL DEFAULT ''
         );
@@ -42,7 +45,7 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             name TEXT NOT NULL,
             base_url TEXT NOT NULL,
             is_default INTEGER NOT NULL DEFAULT 0,
-            variables_json TEXT NOT NULL,
+            variables_json TEXT NOT NULL DEFAULT '[]',
             created_at TEXT NOT NULL
         );
 
@@ -52,11 +55,14 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             created_at TEXT NOT NULL,
             session_data_json TEXT NOT NULL
         );
+
+        CREATE INDEX IF NOT EXISTS idx_history_created_at ON history (created_at DESC);
         ",
     )?;
 
-    // Auto-migrate columns for existing history table
-    let cols = [
+    // Auto-migrate columns added after the first release. `ALTER TABLE ... ADD
+    // COLUMN` fails harmlessly when the column already exists.
+    let history_cols = [
         ("comparison_type", "TEXT NOT NULL DEFAULT 'API Compare'"),
         ("source", "TEXT NOT NULL DEFAULT 'API Response'"),
         ("left_label", "TEXT NOT NULL DEFAULT 'Left Input'"),
@@ -64,13 +70,22 @@ pub fn init_db(conn: &Connection) -> Result<()> {
         ("left_json", "TEXT NOT NULL DEFAULT ''"),
         ("right_json", "TEXT NOT NULL DEFAULT ''"),
         ("array_strategy", "TEXT NOT NULL DEFAULT 'Auto'"),
+        ("overrides_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ("left_request_json", "TEXT NOT NULL DEFAULT ''"),
+        ("right_request_json", "TEXT NOT NULL DEFAULT ''"),
         ("request_json", "TEXT NOT NULL DEFAULT ''"),
         ("response_json", "TEXT NOT NULL DEFAULT ''"),
     ];
+    for (name, def) in history_cols {
+        let _ = conn.execute(&format!("ALTER TABLE history ADD COLUMN {} {}", name, def), []);
+    }
 
-    for (col_name, col_def) in cols {
-        let sql = format!("ALTER TABLE history ADD COLUMN {} {}", col_name, col_def);
-        let _ = conn.execute(&sql, []);
+    let env_cols = [("variables_json", "TEXT NOT NULL DEFAULT '[]'")];
+    for (name, def) in env_cols {
+        let _ = conn.execute(
+            &format!("ALTER TABLE environments ADD COLUMN {} {}", name, def),
+            [],
+        );
     }
 
     Ok(())

@@ -1,126 +1,176 @@
 import axios from 'axios';
+import { DiffNode } from '../types/diff';
+import {
+  CompareRequestsResponse,
+  ExecuteRequestResponse,
+  RequestSpec,
+} from '../types/request';
+import { EnvironmentEntity, UpsertEnvironmentPayload } from '../types/environment';
+import { Collection } from '../types/collection';
 
+/**
+ * Same-origin by default so the Vite dev proxy handles it; VITE_API_BASE_URL
+ * overrides for a separately hosted backend.
+ */
 export const apiClient = axios.create({
-  baseURL: 'http://127.0.0.1:8787',
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? '',
+  headers: { 'Content-Type': 'application/json' },
 });
 
-export interface ProxyExecutePayload {
-  url: string;
-  method: string;
-  headers?: Record<string, string>;
-  body?: string;
+/** Turn an axios failure into the message the backend actually sent, if any. */
+export function describeError(err: any, fallback: string): string {
+  const data = err?.response?.data;
+  if (typeof data === 'string' && data.trim()) return data;
+  if (data?.error) return String(data.error);
+  if (err?.message) return String(err.message);
+  return fallback;
 }
 
-export interface ProxyResponseData {
-  status: number;
-  statusText: string;
-  time: number;
-  size: number;
-  contentType: string;
-  body: string;
-  error?: string;
-}
-
-import { DiffNode } from '../types/diff';
+/* ------------------------------------------------------------------ diff */
 
 export interface DiffComparePayload {
   left: any;
   right: any;
   overrides?: Record<string, string>;
+  left_label?: string;
+  right_label?: string;
+  /** Editor text preserved verbatim for History restore. */
+  left_raw?: string;
+  right_raw?: string;
+  save_to_history?: boolean;
 }
 
 export interface DiffCompareResponse {
   diff_tree: DiffNode;
+  history_id?: string;
 }
 
-export async function executeProxy(payload: ProxyExecutePayload): Promise<ProxyResponseData> {
-  try {
-    const { data } = await apiClient.post<ProxyResponseData>('/api/proxy/execute', payload);
-    return data;
-  } catch (err: any) {
-    return {
-      status: 500,
-      statusText: 'Proxy Request Failed',
-      time: 0,
-      size: 0,
-      contentType: 'application/json',
-      body: '',
-      error: err.message || 'Failed to connect to local Rust proxy server.',
-    };
-  }
+export async function compareDiff(payload: DiffComparePayload): Promise<DiffCompareResponse> {
+  const { data } = await apiClient.post<DiffCompareResponse>('/api/diff/compare', payload);
+  return data;
 }
 
-export async function compareDiff(payload: DiffComparePayload): Promise<DiffCompareResponse | null> {
-  try {
-    const { data } = await apiClient.post<DiffCompareResponse>('/api/diff/compare', payload);
-    return data;
-  } catch (err: any) {
-    console.error('Failed to compare diff:', err);
-    return null;
-  }
+/* -------------------------------------------------------- request execution */
+
+export async function executeRequest(request: RequestSpec): Promise<ExecuteRequestResponse> {
+  const { data } = await apiClient.post<ExecuteRequestResponse>('/api/request/execute', {
+    request,
+  });
+  return data;
 }
 
-export async function getEnvironments(): Promise<any[]> {
-  try {
-    const { data } = await apiClient.get<any[]>('/api/environments');
-    return data;
-  } catch (err) {
-    return [];
-  }
+export interface CompareRequestsPayload {
+  left: RequestSpec;
+  right: RequestSpec;
+  left_label?: string;
+  right_label?: string;
+  overrides?: Record<string, string>;
+  save_to_history?: boolean;
 }
 
-export async function createEnvironment(env: { name: string; base_url: string; variables: Record<string, string> }): Promise<any> {
-  try {
-    const { data } = await apiClient.post('/api/environments', env);
-    return data;
-  } catch (err) {
-    return null;
-  }
+export async function compareRequests(
+  payload: CompareRequestsPayload
+): Promise<CompareRequestsResponse> {
+  const { data } = await apiClient.post<CompareRequestsResponse>(
+    '/api/compare/requests',
+    payload
+  );
+  return data;
 }
+
+/* ---------------------------------------------------------- environments */
+
+export async function getEnvironments(): Promise<EnvironmentEntity[]> {
+  const { data } = await apiClient.get<EnvironmentEntity[]>('/api/environments');
+  return data;
+}
+
+export async function createEnvironment(
+  payload: UpsertEnvironmentPayload
+): Promise<EnvironmentEntity> {
+  const { data } = await apiClient.post<EnvironmentEntity>('/api/environments', payload);
+  return data;
+}
+
+export async function updateEnvironment(
+  id: string,
+  payload: UpsertEnvironmentPayload
+): Promise<EnvironmentEntity> {
+  const { data } = await apiClient.put<EnvironmentEntity>(`/api/environments/${id}`, payload);
+  return data;
+}
+
+export async function deleteEnvironment(id: string): Promise<void> {
+  await apiClient.delete(`/api/environments/${id}`);
+}
+
+/* ----------------------------------------------------------- collections */
+
+export async function getCollections(): Promise<Collection[]> {
+  const { data } = await apiClient.get<Collection[]>('/api/collections');
+  return data;
+}
+
+export async function importCollection(content: string): Promise<Collection> {
+  const { data } = await apiClient.post<Collection>('/api/collections/import', { content });
+  return data;
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  await apiClient.delete(`/api/collections/${id}`);
+}
+
+/* -------------------------------------------------------------- history */
 
 export interface HistoryItem {
   id: string;
   created_at: string;
-  comparison_type: string;
-  source: string;
-  endpoint_name?: string;
-  method?: string;
-  path?: string;
+  comparison_type: 'JSON Compare' | 'API Compare' | string;
+  source: 'User Input' | 'API Response' | string;
+  endpoint_name: string;
+  method: string;
+  path: string;
   left_label: string;
   right_label: string;
-  env_a_name?: string;
-  env_b_name?: string;
-  status_a?: number;
-  status_b?: number;
-  time_a_ms?: number;
-  time_b_ms?: number;
+  env_a_name: string;
+  env_b_name: string;
+  status_a: number;
+  status_b: number;
+  time_a_ms: number;
+  time_b_ms: number;
   added_count: number;
   removed_count: number;
   modified_count: number;
   structural_count: number;
-  left_json?: string;
-  right_json?: string;
-  array_strategy?: string;
+  left_json: string;
+  right_json: string;
+  array_strategy: string;
+  overrides_json: string;
+  left_request_json: string;
+  right_request_json: string;
 }
 
 export async function getHistory(): Promise<HistoryItem[]> {
-  try {
-    const { data } = await apiClient.get<HistoryItem[]>('/api/history');
-    return data;
-  } catch (err) {
-    return [];
-  }
+  const { data } = await apiClient.get<HistoryItem[]>('/api/history');
+  return data;
 }
 
-export async function createHistoryItem(item: Partial<HistoryItem>): Promise<HistoryItem | null> {
+export async function getHistoryItem(id: string): Promise<HistoryItem> {
+  const { data } = await apiClient.get<HistoryItem>(`/api/history/${id}`);
+  return data;
+}
+
+export async function deleteHistoryItem(id: string): Promise<void> {
+  await apiClient.delete(`/api/history/${id}`);
+}
+
+/** Overrides are stored as a JSON string; tolerate legacy/empty values. */
+export function parseOverrides(raw: string | undefined): Record<string, string> {
+  if (!raw) return {};
   try {
-    const { data } = await apiClient.post<HistoryItem>('/api/history', item);
-    return data;
-  } catch (err) {
-    console.error('Failed to save history item:', err);
-    return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
   }
 }

@@ -361,7 +361,7 @@ impl DiffEngine {
         let mut children = Vec::new();
         let has_objects = arr_a.iter().any(|x| x.is_object()) || arr_b.iter().any(|x| x.is_object());
 
-        let match_info: ArrayMatchInfo;
+        let mut match_info: ArrayMatchInfo;
 
         if has_objects {
             let candidates = Self::candidate_identity_keys(arr_a, arr_b);
@@ -371,21 +371,21 @@ impl DiffEngine {
             let mut confidence = 0;
             let mut method = "similarity".to_string();
 
-            if let Some(over) = override_opt {
-                if over != "__auto__" {
-                    if over == "__position__" {
-                        method = "position".to_string();
-                    } else if over == "__similarity__" {
-                        method = "similarity".to_string();
-                    } else {
-                        id_key = Some(over.clone());
-                        method = "key".to_string();
-                        confidence = 100;
-                    }
-                }
-            }
+            let manual = override_opt.map(|o| o != "__auto__").unwrap_or(false);
 
-            if id_key.is_none() && method != "position" && method != "similarity" && !candidates.is_empty() {
+            if manual {
+                let over = override_opt.expect("manual implies an override is present");
+                if over == "__position__" {
+                    method = "position".to_string();
+                } else if over == "__similarity__" {
+                    method = "similarity".to_string();
+                } else {
+                    id_key = Some(over.clone());
+                    method = "key".to_string();
+                    confidence = 100;
+                }
+            } else if !candidates.is_empty() {
+                // Auto mode: adopt the highest-scoring candidate identity key.
                 id_key = Some(candidates[0].key.clone());
                 confidence = candidates[0].confidence;
                 method = "key".to_string();
@@ -396,7 +396,7 @@ impl DiffEngine {
                 key: id_key.clone(),
                 confidence,
                 candidates,
-                manual: override_opt.map(|o| o != "__auto__").unwrap_or(false),
+                manual,
             };
 
             if method == "position" {
@@ -405,6 +405,9 @@ impl DiffEngine {
                 Self::identity_diff(arr_a, arr_b, &k, path, &mut children, &mut agg, opts);
             } else {
                 Self::similarity_diff(arr_a, arr_b, path, &mut children, &mut agg, opts);
+                if match_info.confidence == 0 {
+                    match_info.confidence = 45;
+                }
             }
         } else {
             match_info = ArrayMatchInfo {
@@ -712,5 +715,115 @@ mod tests {
         let diff = DiffEngine::compute(&a, &b, &DiffOptions::default());
         assert_eq!(diff.status, DiffStatus::Unchanged);
         assert_eq!(diff.agg, AggregatedChanges::default());
+    }
+
+    fn items_node(diff: &DiffNode) -> &DiffNode {
+        diff.children.iter().find(|c| c.key == "items").expect("items node")
+    }
+
+    #[test]
+    fn auto_mode_selects_identity_key() {
+        let a = json!({ "items": [{ "id": "A", "v": 1 }, { "id": "B", "v": 2 }] });
+        let b = json!({ "items": [{ "id": "B", "v": 2 }, { "id": "A", "v": 9 }] });
+
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions::default());
+        let items = items_node(&diff);
+        let m = items.r#match.as_ref().expect("array match info");
+
+        assert_eq!(m.method, "key");
+        assert_eq!(m.key.as_deref(), Some("id"));
+        assert!(!m.manual);
+        // Aligned by id: only A.v changed, and both rows are marked as moved.
+        assert_eq!(items.agg.modified, 1);
+        assert_eq!(items.agg.added, 0);
+        assert_eq!(items.agg.removed, 0);
+        assert!(items.children.iter().all(|c| c.moved == Some(true)));
+    }
+
+    #[test]
+    fn position_override_aligns_by_index() {
+        let a = json!({ "items": [{ "id": "A", "v": 1 }, { "id": "B", "v": 2 }] });
+        let b = json!({ "items": [{ "id": "B", "v": 2 }, { "id": "A", "v": 1 }] });
+
+        let mut overrides = HashMap::new();
+        overrides.insert("$.items".to_string(), "__position__".to_string());
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions { overrides });
+        let items = items_node(&diff);
+        let m = items.r#match.as_ref().expect("array match info");
+
+        assert_eq!(m.method, "position");
+        assert!(m.manual);
+        // Index alignment sees every field of both rows as modified.
+        assert_eq!(items.agg.modified, 4);
+    }
+
+    #[test]
+    fn similarity_override_reports_fallback_confidence() {
+        let a = json!({ "items": [{ "id": "A", "v": 1 }] });
+        let b = json!({ "items": [{ "id": "A", "v": 2 }] });
+
+        let mut overrides = HashMap::new();
+        overrides.insert("$.items".to_string(), "__similarity__".to_string());
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions { overrides });
+        let m = items_node(&diff).r#match.as_ref().expect("array match info").clone();
+
+        assert_eq!(m.method, "similarity");
+        assert!(m.manual);
+        assert_eq!(m.confidence, 45);
+    }
+
+    #[test]
+    fn explicit_key_override_wins_over_auto_candidate() {
+        let a = json!({ "items": [{ "id": 1, "sku": "X", "qty": 1 }, { "id": 2, "sku": "Y", "qty": 2 }] });
+        let b = json!({ "items": [{ "id": 2, "sku": "X", "qty": 5 }, { "id": 1, "sku": "Y", "qty": 7 }] });
+
+        let mut overrides = HashMap::new();
+        overrides.insert("$.items".to_string(), "sku".to_string());
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions { overrides });
+        let items = items_node(&diff);
+        let m = items.r#match.as_ref().expect("array match info");
+
+        assert_eq!(m.method, "key");
+        assert_eq!(m.key.as_deref(), Some("sku"));
+        assert_eq!(m.confidence, 100);
+        // Matched on sku: id and qty differ on both rows.
+        assert_eq!(items.agg.modified, 4);
+    }
+
+    #[test]
+    fn candidate_keys_are_offered_for_manual_selection() {
+        let a = json!({ "items": [{ "id": 1, "sku": "X" }, { "id": 2, "sku": "Y" }] });
+        let b = json!({ "items": [{ "id": 1, "sku": "X" }, { "id": 2, "sku": "Z" }] });
+
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions::default());
+        let m = items_node(&diff).r#match.as_ref().expect("array match info");
+        let keys: Vec<&str> = m.candidates.iter().map(|c| c.key.as_str()).collect();
+
+        assert!(keys.contains(&"id"), "candidates should include id: {:?}", keys);
+        assert!(keys.contains(&"sku"), "candidates should include sku: {:?}", keys);
+    }
+
+    #[test]
+    fn primitive_arrays_match_order_insensitively() {
+        let a = json!({ "tags": ["a", "b", "c"] });
+        let b = json!({ "tags": ["c", "a", "d"] });
+
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions::default());
+        let tags = diff.children.iter().find(|c| c.key == "tags").expect("tags node");
+
+        assert_eq!(tags.agg.removed, 1); // "b"
+        assert_eq!(tags.agg.added, 1); // "d"
+        assert_eq!(tags.agg.modified, 0);
+    }
+
+    #[test]
+    fn type_change_counts_as_structural() {
+        let a = json!({ "count": 5 });
+        let b = json!({ "count": "5" });
+
+        let diff = DiffEngine::compute(&a, &b, &DiffOptions::default());
+        assert_eq!(diff.agg.structural, 1);
+        assert_eq!(diff.agg.modified, 0);
+        assert_eq!(diff.children[0].status, DiffStatus::TypeChanged);
     }
 }

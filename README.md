@@ -10,12 +10,15 @@ Parallax is an API development platform designed to analyze, diff, and compare A
 
 | Feature | Status | Description |
 | :--- | :---: | :--- |
-| **Quick JSON Compare** | 🟢 **Operational** | Real-time semantic JSON diff powered by Rust. Custom labels, line numbers, syntax highlighting, collapsible code blocks, array matching strategies, diff filters, and difference navigation. |
-| **Comparison History** | 🟢 **Operational** | SQLite-backed history tracking (`JSON Compare` & `API Compare`). Displays divergence counts, custom labels, timestamps, and full click-to-restore capabilities. |
-| **API Request Editor** | 🟡 *UI Prototype* | Interactive request builder (Params, Headers, Body, Auth). |
-| **Multi-Window Compare**| 🟡 *UI Prototype* | Multi-pane side-by-side environment response comparison layout. |
-| **Environment Manager** | 🟡 *UI Prototype* | Base URL and environment variable management (Production, Staging, Local). |
-| **Workspace Dashboard** | 🟡 *UI Prototype* | Analytics, divergence stats, and workspace overview. |
+| **API Request Editor** | 🟢 **Operational** | Real HTTP execution through Rust: method, URL, environment, params, headers, auth (Bearer / Basic / API key), raw body, plus status, latency, size and response headers. |
+| **Quick JSON Compare** | 🟢 **Operational** | Semantic JSON diff powered by Rust. Renamable inputs, line numbers, syntax highlighting, collapsible blocks, parse errors with line/column, array-matching strategies, diff filters and difference navigation. |
+| **Multi-Window Compare**| 🟢 **Operational** | Two independent request editors sharing one Compare action. Both sides execute for real and their responses go through the same semantic diff engine as Quick JSON Compare. |
+| **Comparison History** | 🟢 **Operational** | SQLite-backed history for both comparison types, with click-to-restore of inputs, labels, array-matching overrides, and (for API runs) the request definitions and recorded responses. |
+| **Environment Manager** | 🟢 **Operational** | Full CRUD over environments, base URLs and variables, with `{{variable}}` interpolation applied by Rust across URL, params, headers, auth and body. |
+| **Collections** | 🟢 **Operational** | Postman v2.x import parsed by Rust and persisted to SQLite; the sidebar tree loads a request straight into the editor. |
+| **Workspace Dashboard** | 🟢 **Operational** | Divergence rate, comparison counts, average latency and change breakdown, all computed from persisted runs. |
+
+> Every number and list in the UI comes from the Rust backend or SQLite. There is no mock or demo data in any workflow.
 
 ---
 
@@ -58,36 +61,36 @@ npm run dev
 Parallax/
 ├── backend/                  # Rust Axum Web Backend & Diff Engine
 │   ├── src/
-│   │   ├── api/              # HTTP Route Handlers
-│   │   │   ├── diff.rs       # POST /api/diff/compare (Semantic diff endpoint)
-│   │   │   ├── history.rs    # GET & POST /api/history (SQLite persistence)
-│   │   │   ├── proxy.rs      # API execution proxy handler
+│   │   ├── api/              # HTTP route handlers
+│   │   │   ├── requests.rs   # Request execution & API comparison
+│   │   │   ├── diff.rs       # The shared semantic diff endpoint
+│   │   │   ├── collections.rs# Postman import & persistence
+│   │   │   ├── environments.rs# Environment CRUD
+│   │   │   ├── history.rs    # Run persistence & restore
 │   │   │   └── mod.rs        # Router setup & CORS configuration
-│   │   ├── db/               # SQLite Database Management
-│   │   │   ├── mod.rs        # Connection pool initialization
-│   │   │   └── schema.rs     # Database tables & auto-migrations
-│   │   ├── domain/           # Core Business & Algorithmic Logic
-│   │   │   ├── diff_engine.rs# Rust Semantic Diff Engine (Array alignment & scoring)
-│   │   │   └── proxy_engine.rs# Request proxying logic
-│   │   ├── models/           # Serde Data Models & Types
+│   │   ├── db/               # SQLite management
+│   │   │   ├── mod.rs        # Connection handling
+│   │   │   └── schema.rs     # Tables & auto-migrations
+│   │   ├── domain/           # Core business & algorithmic logic
+│   │   │   ├── diff_engine.rs  # Semantic diff (array alignment & scoring)
+│   │   │   ├── request_engine.rs# HTTP execution, auth, variable resolution
+│   │   │   ├── postman_parser.rs# Postman v2.x collection parsing
+│   │   │   └── var_resolver.rs  # {{variable}} interpolation
+│   │   ├── models/           # Serde data models & types
 │   │   └── main.rs           # Axum server entry point (port 8787)
 │   └── Cargo.toml            # Rust dependencies & metadata
 │
 ├── frontend/                 # React + Vite + TypeScript Frontend
 │   ├── src/
-│   │   ├── api/              # API Client & Backend Connectors (`client.ts`)
-│   │   ├── components/
-│   │   │   ├── common/       # JsonCodeEditor.tsx (Developer JSON Code Editor)
-│   │   │   └── layout/       # App layout, Sidebar, Top Nav Header
+│   │   ├── api/              # API client (`client.ts`)
+│   │   ├── components/common/# JsonCodeEditor (line numbers, highlighting, folding)
 │   │   ├── features/
 │   │   │   ├── comparison/   # Shared DiffViewer, DiffFilterBar, IdentityKeyMenu, SemanticDiffTree
-│   │   │   ├── history/      # HistoryView component & restoration
-│   │   │   ├── dashboard/    # Workspace metrics & dashboard view
-│   │   │   ├── multi-window/ # Multi-Window comparison grid
-│   │   │   └── request-editor/# Interactive API request editor
+│   │   │   ├── collections/  # Collection tree & Postman import dialog
+│   │   │   └── request-editor/# RequestEditor reused by the editor and both compare panes
 │   │   ├── stores/           # Zustand state management stores
-│   │   ├── views/            # Top-level screen views (ComparisonView, HistoryView, etc.)
-│   │   ├── App.tsx           # Main application router & screen manager
+│   │   ├── views/            # Top-level screens
+│   │   ├── App.tsx           # Shell, navigation, history restore routing
 │   │   └── main.tsx          # React application entry point
 │   ├── package.json          # Frontend dependencies
 │   ├── tailwind.config.js    # Custom Stitch design tokens & styling
@@ -103,21 +106,54 @@ Parallax/
 
 ## 🛠 Features Breakdown
 
-### 1. Quick JSON Compare (Fully Functional)
-- **Paste & Compare**: Enter any two JSON payloads to compute semantic differences instantly.
-- **Custom Environment Labels**: Edit `Left Input` and `Right Input` labels inline (Press Enter to save, Escape to cancel). Custom names persist across diff viewer headers and history logs.
-- **Developer JSON Editor**: Features synchronized line numbers, JSON syntax highlighting (keys, strings, numbers, booleans, nulls), collapsible object/array blocks, and inline syntax validation parse errors.
-- **Array Matching Strategies**: Switch array alignment modes dynamically:
-  - `Auto`: Automatic candidate key detection and structural similarity scoring.
-  - `Position`: Index-by-index comparison.
-  - `Structural`: Type & key match alignment ignoring item order.
-  - `Key Override`: Match items based on specific property keys (e.g., `id`, `uuid`, `code`).
-- **Diff Filters & Difference Navigation**: Toggle visibility for `+ Added`, `− Removed`, `≈ Modified`, and `◇ Structural` change categories, and step through differences using **Previous** and **Next** buttons.
+### 1. Normal API Request
+Rust owns execution. The editor sends a `RequestSpec` and the backend resolves the
+environment base URL, `{{variable}}` placeholders, enabled query params, headers,
+auth and body before issuing the call — then reports status, latency, size and
+response headers. Hop-by-hop headers are stripped, mirroring the reference proxy.
 
-### 2. History & Session Restoration (Fully Functional)
-- Automatically saves comparisons to an embedded SQLite database (`parallax.db`).
-- Lists historical runs with badges (`JSON Compare`, `User Input`), divergence counts, and relative timestamps.
-- **One-Click Restore**: Click any history entry to reload raw JSON documents, custom labels, selected array strategy, and the computed diff tree.
+### 2. Quick JSON Compare
+- **Two free-form inputs**, each renamable inline (Enter saves, Escape cancels).
+  Names such as `Production v2` / `Legacy` / `Before` flow into the diff headers
+  and into History. No presets, no seeded payloads.
+- **Developer JSON editor**: line numbers, semantic syntax highlighting,
+  collapsible objects and arrays, and parse errors reported with line and column.
+  Highlighting is dropped past 4,000 lines so very large documents stay responsive.
+- **Array matching strategies**, switchable repeatedly without the menu losing
+  options; the active strategy stays listed and bold:
+  - `Auto` — candidate identity-key detection with confidence scoring
+  - `Position` — index-by-index
+  - `Structural similarity` — order-insensitive shape matching
+  - `Property key` — align on a specific field (`id`, `sku`, …)
+- **Filters and navigation**: `Added` / `Removed` / `Modified` / `Structural`
+  each with a semantic icon, plus Previous/Next stepping that scrolls the focused
+  difference into view and expands any collapsed ancestors.
+
+### 3. Multi-Window API Comparison
+The same `RequestEditor` component twice — not a second API client. Each side has
+its own method, URL, environment, params, headers, auth, body, Send button and
+response pane. **Compare** executes both concurrently through Rust and passes the
+two responses through the *same* diff engine Quick JSON Compare uses. If a side
+fails or returns non-JSON, the panel says which side and why.
+
+### 4. History
+Both comparison types are persisted to SQLite (`parallax.db`).
+- Quick JSON Compare stores `source = User Input` with both documents, labels and
+  the array-strategy overrides.
+- API comparison stores `source = API Response` with both request definitions,
+  environments, labels, responses and timings.
+
+Restoring a Quick JSON run reloads the documents, labels and overrides and
+re-diffs them. Restoring an API run reloads both request editors and replays the
+**recorded** responses — it does not silently re-issue live calls; press Compare
+to execute again. Re-diffing after a strategy change never creates a duplicate
+history entry.
+
+### 5. Collections & Environments
+Postman v2.x collections are parsed by Rust and stored, so the sidebar tree
+survives a reload; selecting a request loads its method, path, params, headers and
+body into the editor. Environments support full CRUD over base URLs and variables,
+with secret masking, and are resolved server-side at execution time.
 
 ---
 
@@ -127,11 +163,17 @@ The Rust backend exposes the following REST API endpoints at `http://127.0.0.1:8
 
 | Endpoint | Method | Description |
 | :--- | :---: | :--- |
-| `/healthz` | `GET` | Server health check endpoint |
-| `/api/diff/compare` | `POST` | Computes semantic diff between two JSON structures |
-| `/api/history` | `GET` | Fetches saved comparison history runs |
-| `/api/history` | `POST` | Persists a comparison run to history |
-| `/api/proxy` | `POST` | Proxies external HTTP requests to bypass CORS |
+| `/healthz` | `GET` | Server health check |
+| `/api/request/execute` | `POST` | Executes one request (resolves environment, variables, params, auth, body) |
+| `/api/compare/requests` | `POST` | Executes two requests concurrently, diffs them, and records the run |
+| `/api/diff/compare` | `POST` | The shared semantic diff engine; optionally persists the run |
+| `/api/collections` | `GET` | Lists imported collections |
+| `/api/collections/import` | `POST` | Parses and stores a Postman v2.x collection |
+| `/api/collections/:id` | `DELETE` | Removes a collection |
+| `/api/environments` | `GET` / `POST` | Lists / creates environments |
+| `/api/environments/:id` | `PUT` / `DELETE` | Updates / deletes an environment |
+| `/api/history` | `GET` / `POST` | Lists / records comparison runs |
+| `/api/history/:id` | `GET` / `DELETE` | Fetches a run for restore / deletes it |
 
 ---
 

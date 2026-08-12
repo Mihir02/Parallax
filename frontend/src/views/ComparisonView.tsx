@@ -1,255 +1,233 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { compareDiff, createHistoryItem } from '../api/client';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { compareDiff, describeError } from '../api/client';
 import { DiffNode } from '../types/diff';
 import { DiffViewer } from '../features/comparison/DiffViewer';
-import { JsonCodeEditor } from '../components/common/JsonCodeEditor';
+import { JsonCodeEditor, findJsonError } from '../components/common/JsonCodeEditor';
 import { useComparisonStore } from '../stores/useComparisonStore';
-import { RefreshCw, Play, FileJson, Columns, Layers } from 'lucide-react';
+import { ancestorIdsOf, collectDiffNodes } from '../features/comparison/diffNavigation';
+import { AlertTriangle, Columns, FileJson, Layers, Play, RefreshCw } from 'lucide-react';
 
-const INITIAL_LEFT = JSON.stringify(
-  {
-    id: 'usr_1001',
-    name: 'Alex Chen',
-    role: 'admin',
-    profile: {
-      email: 'alex@example.com',
-      avatar: 'https://dev.cdn.com/u/1001.jpg',
-      settings: {
-        theme: 'dark',
-        notifications: true,
-      },
-    },
-    roles: ['developer', 'reviewer'],
-    projects: [
-      { id: 'proj-2', name: 'Payment Gateway', active: true, stars: 45 },
-      { id: 'proj-1', name: 'Auth Microservice', active: true, stars: 120 },
-    ],
-  },
-  null,
-  2
-);
+export interface QuickCompareRestoreState {
+  leftJson: string;
+  rightJson: string;
+  leftLabel: string;
+  rightLabel: string;
+  overrides: Record<string, string>;
+}
 
-const INITIAL_RIGHT = JSON.stringify(
-  {
-    id: 'usr_1001',
-    name: 'Alex Chen',
-    role: 'superadmin',
-    profile: {
-      email: 'alex@example.com',
-      avatar: 'https://prod.cdn.com/u/1001.jpg',
-      phone: '+1-555-0199',
-      settings: {
-        theme: 'dark',
-        notifications: false,
-      },
-    },
-    roles: ['developer', 'lead_reviewer', 'deployer'],
-    projects: [
-      { id: 'proj-1', name: 'Auth Microservice', active: true, stars: 150 },
-      { id: 'proj-2', name: 'Payment Gateway', active: false, stars: 45 },
-      { id: 'proj-3', name: 'Analytics Pipeline', active: true, stars: 88 },
-    ],
-  },
-  null,
-  2
-);
+interface ComparisonViewProps {
+  restore?: QuickCompareRestoreState | null;
+  onRestoreConsumed?: () => void;
+}
 
-export const ComparisonView: React.FC = () => {
-  const [loading, setLoading] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'split' | 'tree' | 'json'>('split');
-  const [showInputPanel, setShowInputPanel] = useState<boolean>(true);
+type ViewMode = 'split' | 'tree' | 'json';
 
-  // Independent Inputs & Custom Labels State
-  const [leftInput, setLeftInput] = useState<string>(INITIAL_LEFT);
-  const [rightInput, setRightInput] = useState<string>(INITIAL_RIGHT);
-  const [leftLabel, setLeftLabel] = useState<string>('Left Input');
-  const [rightLabel, setRightLabel] = useState<string>('Right Input');
+export const ComparisonView: React.FC<ComparisonViewProps> = ({
+  restore,
+  onRestoreConsumed,
+}) => {
+  const [loading, setLoading] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('split');
+  const [showInputPanel, setShowInputPanel] = useState(true);
+
+  // Two free-form inputs with user-editable labels. No presets, no demo payloads.
+  const [leftInput, setLeftInput] = useState('');
+  const [rightInput, setRightInput] = useState('');
+  const [leftLabel, setLeftLabel] = useState('Left Input');
+  const [rightLabel, setRightLabel] = useState('Right Input');
 
   const [diffTree, setDiffTree] = useState<DiffNode | null>(null);
-  const [activeDiffIndex, setActiveDiffIndex] = useState<number>(0);
-  const { keyOverrides, setKeyOverride } = useComparisonStore();
+  const [activeDiffIndex, setActiveDiffIndex] = useState(0);
+  const [error, setError] = useState<string | null>(null);
 
-  // Recursively extract all non-unchanged diff nodes for difference navigation
-  const diffNodesList = useMemo(() => {
-    if (!diffTree) return [];
-    const list: DiffNode[] = [];
-    const collect = (node: DiffNode) => {
-      if (node.status !== 'unchanged') {
-        list.push(node);
-      }
-      if (node.children) {
-        node.children.forEach(collect);
-      }
-    };
-    if (diffTree.children) {
-      diffTree.children.forEach(collect);
-    }
-    return list;
-  }, [diffTree]);
+  const { filter, keyOverrides, setKeyOverride, replaceKeyOverrides, expandNodes } =
+    useComparisonStore();
+
+  const diffNodes = useMemo(
+    () => collectDiffNodes(diffTree, filter),
+    [diffTree, filter]
+  );
+  const activeDiffId = diffNodes[activeDiffIndex]?.id;
+
+  // Navigating to a difference inside a collapsed subtree must reveal it.
+  useEffect(() => {
+    if (activeDiffId) expandNodes(ancestorIdsOf(diffTree, activeDiffId));
+  }, [activeDiffId, diffTree, expandNodes]);
+
+  // Filter changes can shrink the list out from under the cursor.
+  useEffect(() => {
+    setActiveDiffIndex((i) => (i >= diffNodes.length ? 0 : i));
+  }, [diffNodes.length]);
 
   const runComparison = useCallback(
-    async (overrideMap?: Record<string, string>) => {
-      let leftVal: any;
-      let rightVal: any;
+    async (overrideMap: Record<string, string>, persist: boolean) => {
+      const leftError = findJsonError(leftInput);
+      const rightError = findJsonError(rightInput);
 
-      try {
-        leftVal = JSON.parse(leftInput);
-      } catch (e) {
-        return; // Handled inline by JsonCodeEditor
+      if (!leftInput.trim() || !rightInput.trim()) {
+        setError('Paste a JSON document into both inputs, then press Compare.');
+        return;
       }
-
-      try {
-        rightVal = JSON.parse(rightInput);
-      } catch (e) {
-        return; // Handled inline by JsonCodeEditor
+      if (leftError || rightError) {
+        // The per-editor banner already points at the line and column.
+        setError('Fix the JSON syntax errors above before comparing.');
+        return;
       }
 
       setLoading(true);
-      const activeOverrides = overrideMap || keyOverrides;
-      const res = await compareDiff({
-        left: leftVal,
-        right: rightVal,
-        overrides: activeOverrides,
-      });
-
-      if (res && res.diff_tree) {
-        setDiffTree(res.diff_tree);
-        setActiveDiffIndex(0);
-
-        // Save to History (source: "User Input", comparison_type: "JSON Compare")
-        const agg = res.diff_tree.agg || { added: 0, removed: 0, modified: 0, structural: 0 };
-        createHistoryItem({
-          comparison_type: 'JSON Compare',
-          source: 'User Input',
+      setError(null);
+      try {
+        const res = await compareDiff({
+          left: JSON.parse(leftInput),
+          right: JSON.parse(rightInput),
+          overrides: overrideMap,
           left_label: leftLabel,
           right_label: rightLabel,
-          left_json: leftInput,
-          right_json: rightInput,
-          array_strategy: activeOverrides['$'] || 'Auto',
-          added_count: agg.added,
-          removed_count: agg.removed,
-          modified_count: agg.modified,
-          structural_count: agg.structural,
+          left_raw: leftInput,
+          right_raw: rightInput,
+          save_to_history: persist,
         });
+        setDiffTree(res.diff_tree);
+        setActiveDiffIndex(0);
+      } catch (err) {
+        setError(describeError(err, 'Could not reach the Parallax backend on port 8787.'));
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     },
-    [leftInput, rightInput, leftLabel, rightLabel, keyOverrides]
+    [leftInput, rightInput, leftLabel, rightLabel]
   );
 
-  useEffect(() => {
-    runComparison();
-  }, []);
+  // Restore a saved Quick JSON comparison from History. The diff cannot be
+  // computed in this pass because the inputs are still being committed, so the
+  // work is deferred to the effect below via a local flag — the `restore` prop
+  // itself is cleared immediately and cannot carry that signal.
+  const [pendingRestoreDiff, setPendingRestoreDiff] = useState(false);
 
-  const handleFormatJson = () => {
+  // Held in a ref so a new callback identity from the parent cannot re-trigger
+  // the restore.
+  const onRestoreConsumedRef = useRef(onRestoreConsumed);
+  onRestoreConsumedRef.current = onRestoreConsumed;
+
+  useEffect(() => {
+    if (!restore) return;
+    setLeftInput(restore.leftJson);
+    setRightInput(restore.rightJson);
+    setLeftLabel(restore.leftLabel);
+    setRightLabel(restore.rightLabel);
+    replaceKeyOverrides(restore.overrides);
+    setDiffTree(null);
+    setError(null);
+    setPendingRestoreDiff(true);
+    onRestoreConsumedRef.current?.();
+  }, [restore, replaceKeyOverrides]);
+
+  useEffect(() => {
+    if (!pendingRestoreDiff || !leftInput.trim() || !rightInput.trim()) return;
+    setPendingRestoreDiff(false);
+    // Restoring re-diffs an existing run; it must not add a history entry.
+    void runComparison(keyOverrides, false);
+  }, [pendingRestoreDiff, leftInput, rightInput, keyOverrides, runComparison]);
+
+  const handleFormat = () => {
     try {
       if (leftInput.trim()) setLeftInput(JSON.stringify(JSON.parse(leftInput), null, 2));
+    } catch {
+      /* the editor banner already reports the parse error */
+    }
+    try {
       if (rightInput.trim()) setRightInput(JSON.stringify(JSON.parse(rightInput), null, 2));
-    } catch (e) {
-      // Ignored if invalid
+    } catch {
+      /* ditto */
     }
   };
 
+  // Changing the array strategy re-diffs the same documents; it should not add
+  // another history entry for what is one comparison.
   const handleOverrideKey = (path: string, overrideKey: string) => {
-    const newOverrides = { ...keyOverrides, [path]: overrideKey };
+    const next = { ...keyOverrides, [path]: overrideKey };
     setKeyOverride(path, overrideKey);
-    runComparison(newOverrides);
+    void runComparison(next, false);
   };
 
-  const handlePrevDiff = () => {
-    if (diffNodesList.length === 0) return;
-    setActiveDiffIndex((prev) => (prev > 0 ? prev - 1 : diffNodesList.length - 1));
+  const step = (delta: number) => {
+    if (diffNodes.length === 0) return;
+    setActiveDiffIndex((i) => (i + delta + diffNodes.length) % diffNodes.length);
   };
 
-  const handleNextDiff = () => {
-    if (diffNodesList.length === 0) return;
-    setActiveDiffIndex((prev) => (prev < diffNodesList.length - 1 ? prev + 1 : 0));
-  };
+  const modeButton = (
+    id: ViewMode,
+    label: string,
+    Icon: React.ComponentType<{ className?: string }>
+  ) => (
+    <button
+      onClick={() => setViewMode(id)}
+      className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-colors ${
+        viewMode === id
+          ? 'bg-secondary-container text-on-secondary-container font-semibold'
+          : 'text-on-surface-variant hover:text-on-surface'
+      }`}
+    >
+      <Icon className="w-3.5 h-3.5" />
+      <span>{label}</span>
+    </button>
+  );
 
   return (
     <main className="flex-1 flex flex-col bg-surface min-w-0 h-full overflow-hidden text-on-surface">
-      {/* Top Bar Header */}
-      <div className="bg-surface-dim border-b border-outline-variant flex items-center justify-between px-panel-padding h-12 w-full shrink-0 select-none">
-        <div className="flex items-center gap-md">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-secondary font-bold text-[20px]">
-              compare_arrows
-            </span>
-            <h1 className="font-headline-md text-headline-md font-bold text-on-surface">
-              Quick JSON Compare
-            </h1>
-          </div>
+      <div className="bg-surface-dim border-b border-outline-variant flex items-center justify-between px-panel-padding h-12 w-full shrink-0 select-none gap-md">
+        <div className="flex items-center gap-2">
+          <span className="material-symbols-outlined text-secondary font-bold text-[20px]">
+            compare_arrows
+          </span>
+          <h1 className="font-headline-md text-headline-md font-bold text-on-surface">
+            Quick JSON Compare
+          </h1>
         </div>
 
         <div className="flex items-center gap-sm">
           <button
-            onClick={handleFormatJson}
-            title="Format both JSON payloads"
+            onClick={handleFormat}
+            title="Format both JSON documents"
             className="px-2.5 py-1.5 bg-surface-container border border-outline-variant rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors font-label-md text-label-md flex items-center gap-1.5"
           >
             <FileJson className="w-3.5 h-3.5 text-primary" />
             <span>Format</span>
           </button>
 
-          {/* View Mode Switches */}
           <div className="flex items-center bg-surface-container rounded border border-outline-variant p-0.5">
-            <button
-              onClick={() => setViewMode('split')}
-              className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-colors ${
-                viewMode === 'split'
-                  ? 'bg-secondary-container text-on-secondary-container font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              <Columns className="w-3.5 h-3.5" />
-              <span>Split</span>
-            </button>
-            <button
-              onClick={() => setViewMode('tree')}
-              className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-colors ${
-                viewMode === 'tree'
-                  ? 'bg-secondary-container text-on-secondary-container font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Diff Tree</span>
-            </button>
-            <button
-              onClick={() => setViewMode('json')}
-              className={`px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-colors ${
-                viewMode === 'json'
-                  ? 'bg-secondary-container text-on-secondary-container font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              <FileJson className="w-3.5 h-3.5" />
-              <span>JSON Editors</span>
-            </button>
+            {modeButton('split', 'Split', Columns)}
+            {modeButton('tree', 'Diff Tree', Layers)}
+            {modeButton('json', 'JSON Editors', FileJson)}
           </div>
 
           <button
-            onClick={() => runComparison()}
+            onClick={() => void runComparison(keyOverrides, true)}
             disabled={loading}
-            className="px-4 py-1.5 bg-primary text-on-primary font-bold rounded hover:brightness-110 active:scale-95 transition-all font-label-md text-label-md flex items-center gap-1.5 shadow-[0_0_12px_rgba(77,142,255,0.4)] disabled:opacity-50"
+            className="px-4 py-1.5 bg-primary text-on-primary font-bold rounded hover:brightness-110 active:scale-95 transition-all font-label-md text-label-md flex items-center gap-1.5 disabled:opacity-50"
           >
             {loading ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
             ) : (
               <Play className="w-4 h-4 fill-current" />
             )}
-            <span>{loading ? 'Diffing...' : 'Compare'}</span>
+            <span>{loading ? 'Diffing…' : 'Compare'}</span>
           </button>
         </div>
       </div>
 
-      {/* Main Layout Area */}
-      <div className="flex-1 flex flex-col overflow-hidden relative">
-        {/* Developer-Grade JSON Editors (Left & Right) */}
+      {error && (
+        <div className="px-panel-padding py-2 border-b border-outline-variant bg-error-container/20 text-error flex items-center gap-2 text-xs shrink-0">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span className="select-text">{error}</span>
+        </div>
+      )}
+
+      <div className="flex-1 flex flex-col overflow-hidden relative min-h-0">
         {(viewMode === 'json' || (viewMode === 'split' && showInputPanel)) && (
           <div
-            className={`flex border-b border-outline-variant bg-surface ${
-              viewMode === 'split' ? 'h-64 shrink-0' : 'flex-1'
+            className={`flex border-b border-outline-variant bg-surface min-h-0 ${
+              viewMode === 'split' ? 'h-72 shrink-0' : 'flex-1'
             }`}
           >
             <JsonCodeEditor
@@ -258,6 +236,7 @@ export const ComparisonView: React.FC = () => {
               onChange={setLeftInput}
               onSaveLabel={setLeftLabel}
               badgeColor="bg-error"
+              placeholder="Paste the first JSON document here…"
             />
             <JsonCodeEditor
               label={rightLabel}
@@ -265,36 +244,37 @@ export const ComparisonView: React.FC = () => {
               onChange={setRightInput}
               onSaveLabel={setRightLabel}
               badgeColor="bg-primary"
+              placeholder="Paste the second JSON document here…"
             />
           </div>
         )}
 
-        {/* Toggle Panel in Split Mode */}
         {viewMode === 'split' && (
-          <div className="h-7 bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-panel-padding text-[11px] font-mono text-text-muted select-none shrink-0">
+          <div className="h-7 bg-surface-container-low border-b border-outline-variant flex items-center justify-between px-panel-padding text-[11px] font-mono text-on-surface-variant select-none shrink-0">
             <button
-              onClick={() => setShowInputPanel(!showInputPanel)}
-              className="hover:text-on-surface flex items-center gap-1 font-sans font-medium"
+              onClick={() => setShowInputPanel((v) => !v)}
+              className="hover:text-on-surface flex items-center gap-1 font-body-md font-medium"
             >
-              <span>{showInputPanel ? '▲ Hide JSON Editors' : '▼ Show JSON Editors'}</span>
+              {showInputPanel ? '▲ Hide JSON Editors' : '▼ Show JSON Editors'}
             </button>
-            <span className="text-text-faint">
-              Shared Rust Diff Engine &bull; {leftLabel} vs {rightLabel}
+            <span className="text-on-surface-variant/70 truncate">
+              Shared Rust diff engine &bull; {leftLabel} vs {rightLabel}
             </span>
           </div>
         )}
 
-        {/* Reusable Diff Viewer */}
         {(viewMode === 'tree' || viewMode === 'split') && (
           <DiffViewer
             leftLabel={leftLabel}
             rightLabel={rightLabel}
             diffTree={diffTree}
             onOverrideKey={handleOverrideKey}
-            onPrevDiff={handlePrevDiff}
-            onNextDiff={handleNextDiff}
+            onPrevDiff={() => step(-1)}
+            onNextDiff={() => step(1)}
             activeDiffIndex={activeDiffIndex}
-            totalDiffs={diffNodesList.length}
+            activeDiffId={activeDiffId}
+            totalDiffs={diffNodes.length}
+            emptyMessage="Paste two JSON documents above and press Compare."
           />
         )}
       </div>

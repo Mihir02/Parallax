@@ -71,15 +71,36 @@ pub struct DiffNode {
     pub r#match: Option<ArrayMatchInfo>,
 }
 
+fn default_left_label() -> String {
+    "Left Input".to_string()
+}
+fn default_right_label() -> String {
+    "Right Input".to_string()
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CompareRequest {
     pub left: serde_json::Value,
     pub right: serde_json::Value,
     #[serde(default)]
     pub overrides: HashMap<String, String>,
+    #[serde(default = "default_left_label")]
+    pub left_label: String,
+    #[serde(default = "default_right_label")]
+    pub right_label: String,
+    /// Original editor text, preserved verbatim so History restores exactly
+    /// what the user typed rather than a re-serialized document.
+    #[serde(default)]
+    pub left_raw: Option<String>,
+    #[serde(default)]
+    pub right_raw: Option<String>,
+    #[serde(default)]
+    pub save_to_history: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CompareResponse {
     pub diff_tree: DiffNode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_id: Option<String>,
 }

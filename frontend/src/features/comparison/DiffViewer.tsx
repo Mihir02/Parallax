@@ -12,9 +12,21 @@ interface DiffViewerProps {
   onPrevDiff?: () => void;
   onNextDiff?: () => void;
   activeDiffIndex?: number;
+  /** Node id of the currently focused difference; scrolled into view. */
+  activeDiffId?: string;
   totalDiffs?: number;
+  emptyMessage?: string;
+  /**
+   * Stacked layout renders each side on its own row instead of side by side,
+   * for narrow panels such as the multi-window diff rail.
+   */
+  stacked?: boolean;
 }
 
+/**
+ * The single diff surface shared by Quick JSON Compare and API comparison.
+ * It renders whatever tree the Rust engine returned; it never computes a diff.
+ */
 export const DiffViewer: React.FC<DiffViewerProps> = ({
   leftLabel,
   rightLabel,
@@ -23,11 +35,13 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   onPrevDiff,
   onNextDiff,
   activeDiffIndex = 0,
+  activeDiffId,
   totalDiffs = 0,
+  emptyMessage = 'No diff computed yet. Enter JSON inputs and click Compare.',
+  stacked = false,
 }) => {
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-surface overflow-hidden">
-      {/* Diff Filter & Navigation Bar */}
       <DiffFilterBar
         diffTree={diffTree}
         onPrevDiff={onPrevDiff}
@@ -36,28 +50,35 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         totalDiffs={totalDiffs}
       />
 
-      {/* Dynamic Header with Custom Input Labels */}
-      <div className="sticky top-0 z-10 grid grid-cols-[1fr_36px_1fr] bg-surface-container-low border-b border-outline-variant text-[11px] font-mono font-bold tracking-wider uppercase select-none shrink-0">
-        <div className="px-3 py-1.5 text-error flex items-center gap-2 truncate">
-          <span className="w-2 h-2 rounded-full bg-error shrink-0"></span>
-          <span className="truncate">{leftLabel}</span>
+      {!stacked && (
+        <div className="grid grid-cols-[1fr_36px_1fr] bg-surface-container-low border-b border-outline-variant text-[11px] font-mono font-bold tracking-wider uppercase select-none shrink-0">
+          <div className="px-3 py-1.5 text-error flex items-center gap-2 truncate">
+            <span className="w-2 h-2 rounded-full bg-error shrink-0" />
+            <span className="truncate">{leftLabel}</span>
+          </div>
+          <div className="border-x border-outline-variant flex items-center justify-center text-on-surface-variant/60 font-semibold">
+            Diff
+          </div>
+          <div className="px-3 py-1.5 text-primary flex items-center gap-2 truncate">
+            <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+            <span className="truncate">{rightLabel}</span>
+          </div>
         </div>
-        <div className="border-x border-outline-variant flex items-center justify-center text-text-faint font-semibold">
-          Diff
-        </div>
-        <div className="px-3 py-1.5 text-primary flex items-center gap-2 truncate">
-          <span className="w-2 h-2 rounded-full bg-primary shrink-0"></span>
-          <span className="truncate">{rightLabel}</span>
-        </div>
-      </div>
+      )}
 
-      {/* Diff Tree Body */}
       {diffTree ? (
-        <SemanticDiffTree diffTree={diffTree} onOverrideKey={onOverrideKey} />
+        <SemanticDiffTree
+          diffTree={diffTree}
+          onOverrideKey={onOverrideKey}
+          activeDiffId={activeDiffId}
+          leftLabel={leftLabel}
+          rightLabel={rightLabel}
+          stacked={stacked}
+        />
       ) : (
-        <div className="flex-1 flex items-center justify-center flex-col text-text-muted gap-2 font-mono text-xs">
-          <Layers className="w-6 h-6 text-primary opacity-60 animate-pulse" />
-          <span>No diff computed yet. Enter JSON inputs and click Compare.</span>
+        <div className="flex-1 flex items-center justify-center flex-col text-on-surface-variant gap-2 font-mono text-xs p-6 text-center">
+          <Layers className="w-6 h-6 text-primary opacity-60" />
+          <span>{emptyMessage}</span>
         </div>
       )}
     </div>

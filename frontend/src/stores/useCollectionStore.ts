@@ -1,66 +1,78 @@
 import { create } from 'zustand';
 import { Collection, CollectionEndpoint } from '../types/collection';
+import {
+  deleteCollection,
+  describeError,
+  getCollections,
+  importCollection,
+} from '../api/client';
 
-export const DEMO_COLLECTION: any = {
-  info: { name: "Orders API — demo" },
-  item: [
-    {
-      name: "Catalog",
-      item: [
-        { name: "List products", request: { method: "GET", url: { raw: "{{baseUrl}}/v2/products?limit=20" } } },
-        { name: "Get product", request: { method: "GET", url: { raw: "{{baseUrl}}/v2/products/prd_284" } } },
-      ],
-    },
-    {
-      name: "Orders",
-      item: [
-        { name: "Get order detail", request: { method: "GET", url: { raw: "{{baseUrl}}/v2/orders/ord_9War31" } } },
-        { name: "Create order", request: { method: "POST", url: { raw: "{{baseUrl}}/v2/orders" }, body: { mode: "raw", raw: '{"sku":"TSHIRT-M","qty":2}' } } },
-      ],
-    },
-    { name: "Health check", request: { method: "GET", url: { raw: "{{baseUrl}}/healthz" } } },
-  ],
-};
+/** A request selected from the collection tree, addressed by collection + endpoint. */
+export interface EndpointRef {
+  collectionId: string;
+  endpointId: number;
+}
 
 interface CollectionState {
-  collection: Collection | null;
-  selectedId: number | null;
-  isDemo: boolean;
-  varValues: Record<string, string>;
-  setCollection: (collection: Collection, isDemo?: boolean) => void;
-  selectEndpoint: (id: number) => void;
-  setVarValue: (key: string, value: string) => void;
-  getSelectedEndpoint: () => CollectionEndpoint | null;
+  collections: Collection[];
+  loading: boolean;
+  error: string | null;
+  loaded: boolean;
+  selected: EndpointRef | null;
+  load: (force?: boolean) => Promise<void>;
+  importFromJson: (content: string) => Promise<Collection>;
+  remove: (id: string) => Promise<void>;
+  select: (ref: EndpointRef | null) => void;
+  getEndpoint: (ref: EndpointRef) => { collection: Collection; endpoint: CollectionEndpoint } | null;
+  clearError: () => void;
 }
 
 export const useCollectionStore = create<CollectionState>((set, get) => ({
-  collection: null,
-  selectedId: null,
-  isDemo: false,
-  varValues: {},
+  collections: [],
+  loading: false,
+  error: null,
+  loaded: false,
+  selected: null,
 
-  setCollection: (collection: Collection, isDemo = false) => {
-    set({
-      collection,
-      isDemo,
-      selectedId: collection.endpoints.length > 0 ? collection.endpoints[0].id : null,
-      varValues: { ...collection.vars },
-    });
+  load: async (force = false) => {
+    if (get().loading) return;
+    if (get().loaded && !force) return;
+    set({ loading: true, error: null });
+    try {
+      set({ collections: await getCollections(), loaded: true });
+    } catch (err) {
+      set({ error: describeError(err, 'Could not load collections.') });
+    } finally {
+      set({ loading: false });
+    }
   },
 
-  selectEndpoint: (id: number) => {
-    set({ selectedId: id });
+  importFromJson: async (content) => {
+    // Errors propagate so the import dialog can show the parser's message.
+    const collection = await importCollection(content);
+    await get().load(true);
+    return collection;
   },
 
-  setVarValue: (key: string, value: string) => {
-    set((state) => ({
-      varValues: { ...state.varValues, [key]: value },
-    }));
+  remove: async (id) => {
+    try {
+      await deleteCollection(id);
+      const { selected } = get();
+      if (selected?.collectionId === id) set({ selected: null });
+      await get().load(true);
+    } catch (err) {
+      set({ error: describeError(err, 'Could not delete the collection.') });
+    }
   },
 
-  getSelectedEndpoint: () => {
-    const { collection, selectedId } = get();
-    if (!collection || selectedId === null) return null;
-    return collection.endpoints.find((e) => e.id === selectedId) || null;
+  select: (selected) => set({ selected }),
+
+  getEndpoint: (ref) => {
+    const collection = get().collections.find((c) => c.id === ref.collectionId);
+    if (!collection) return null;
+    const endpoint = collection.endpoints.find((e) => e.id === ref.endpointId);
+    return endpoint ? { collection, endpoint } : null;
   },
+
+  clearError: () => set({ error: null }),
 }));

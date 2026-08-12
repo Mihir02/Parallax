@@ -1,7 +1,17 @@
 import React from 'react';
 import { useComparisonStore, DiffFilter } from '../../stores/useComparisonStore';
 import { DiffNode } from '../../types/diff';
-import { CheckCircle2, AlertTriangle, ChevronUp, ChevronDown } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Diff,
+  LayoutList,
+  MinusCircle,
+  PlusCircle,
+  Shapes,
+} from 'lucide-react';
 
 interface DiffFilterBarProps {
   diffTree: DiffNode | null;
@@ -10,6 +20,19 @@ interface DiffFilterBarProps {
   activeDiffIndex?: number;
   totalDiffs?: number;
 }
+
+const FILTERS: {
+  id: DiffFilter;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  colorClass: string;
+}[] = [
+  { id: 'all', label: 'All Fields', Icon: LayoutList, colorClass: 'text-on-surface-variant' },
+  { id: 'added', label: 'Added', Icon: PlusCircle, colorClass: 'text-emerald-400' },
+  { id: 'removed', label: 'Removed', Icon: MinusCircle, colorClass: 'text-error' },
+  { id: 'modified', label: 'Modified', Icon: Diff, colorClass: 'text-secondary' },
+  { id: 'structural', label: 'Structural', Icon: Shapes, colorClass: 'text-tertiary' },
+];
 
 export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
   diffTree,
@@ -20,37 +43,38 @@ export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
 }) => {
   const { filter, setFilter } = useComparisonStore();
 
-  const agg = diffTree?.agg || { added: 0, removed: 0, modified: 0, structural: 0 };
+  const agg = diffTree?.agg ?? { added: 0, removed: 0, modified: 0, structural: 0 };
   const totalChanges = agg.added + agg.removed + agg.modified + agg.structural;
-  const isIdentical = totalChanges === 0;
-
-  const filters: { id: DiffFilter; label: string; symbol: string; count?: number; dotColor?: string }[] = [
-    { id: 'all', label: 'All Fields', symbol: '☰' },
-    { id: 'added', label: 'Added', symbol: '+', count: agg.added, dotColor: 'text-diff-added font-bold' },
-    { id: 'removed', label: 'Removed', symbol: '−', count: agg.removed, dotColor: 'text-diff-removed font-bold' },
-    { id: 'modified', label: 'Modified', symbol: '≈', count: agg.modified, dotColor: 'text-diff-modified font-bold' },
-    { id: 'structural', label: 'Structural', symbol: '◇', count: agg.structural, dotColor: 'text-diff-structural font-bold' },
-  ];
+  const counts: Record<DiffFilter, number | undefined> = {
+    all: undefined,
+    added: agg.added,
+    removed: agg.removed,
+    modified: agg.modified,
+    structural: agg.structural,
+  };
 
   return (
     <div className="flex items-center justify-between px-3 py-1.5 select-none border-b border-outline-variant bg-surface-container-low shrink-0 flex-wrap gap-2">
       <div className="flex items-center gap-1.5 flex-wrap">
-        {filters.map((f) => {
-          const isActive = filter === f.id;
+        {FILTERS.map(({ id, label, Icon, colorClass }) => {
+          const isActive = filter === id;
+          const count = counts[id];
           return (
             <button
-              key={f.id}
-              onClick={() => setFilter(f.id)}
-              className={`text-xs px-2.5 py-1 rounded border flex items-center gap-1.5 font-medium transition-colors ${
+              key={id}
+              onClick={() => setFilter(id)}
+              aria-pressed={isActive}
+              title={`Show ${label.toLowerCase()}`}
+              className={`text-xs px-2 py-1 rounded border flex items-center gap-1.5 transition-colors ${
                 isActive
-                  ? 'border-primary/40 bg-primary/10 text-on-surface font-semibold'
-                  : 'border-outline-variant bg-transparent text-on-surface-variant hover:border-outline hover:text-on-surface'
+                  ? 'border-primary/50 bg-primary/10 text-on-surface font-semibold'
+                  : 'border-outline-variant bg-transparent text-on-surface-variant hover:border-outline hover:text-on-surface font-medium'
               }`}
             >
-              <span className={`font-mono text-xs ${f.dotColor || 'text-on-surface-variant'}`}>{f.symbol}</span>
-              <span>{f.label}</span>
-              {f.count !== undefined && (
-                <span className="font-mono text-[11px] text-text-faint">({f.count})</span>
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${colorClass}`} />
+              <span>{label}</span>
+              {count !== undefined && (
+                <span className="font-mono text-[11px] text-on-surface-variant/70">({count})</span>
               )}
             </button>
           );
@@ -58,7 +82,6 @@ export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
       </div>
 
       <div className="flex items-center gap-3 font-mono text-xs">
-        {/* Difference Navigation Buttons */}
         {totalDiffs > 0 && (
           <div className="flex items-center gap-1 bg-surface-container px-2 py-0.5 rounded border border-outline-variant text-[11px]">
             <span className="text-on-surface-variant font-medium mr-1">
@@ -67,6 +90,7 @@ export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
             <button
               onClick={onPrevDiff}
               title="Previous difference"
+              aria-label="Previous difference"
               className="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-colors"
             >
               <ChevronUp className="w-3.5 h-3.5" />
@@ -74,6 +98,7 @@ export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
             <button
               onClick={onNextDiff}
               title="Next difference"
+              aria-label="Next difference"
               className="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface transition-colors"
             >
               <ChevronDown className="w-3.5 h-3.5" />
@@ -81,17 +106,20 @@ export const DiffFilterBar: React.FC<DiffFilterBarProps> = ({
           </div>
         )}
 
-        <div className="flex items-center gap-1.5">
-          {isIdentical ? (
-            <span className="text-diff-added flex items-center gap-1 font-sans text-xs font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Identical responses
-            </span>
-          ) : (
-            <span className="text-diff-modified flex items-center gap-1 font-sans text-xs font-semibold">
-              <AlertTriangle className="w-3.5 h-3.5" /> Divergence: {totalChanges} differences
-            </span>
-          )}
-        </div>
+        {diffTree && (
+          <span className="flex items-center gap-1.5">
+            {totalChanges === 0 ? (
+              <span className="text-emerald-400 flex items-center gap-1 font-body-md text-xs font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Identical
+              </span>
+            ) : (
+              <span className="text-secondary flex items-center gap-1 font-body-md text-xs font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5" /> Divergence: {totalChanges}{' '}
+                {totalChanges === 1 ? 'difference' : 'differences'}
+              </span>
+            )}
+          </span>
+        )}
       </div>
     </div>
   );

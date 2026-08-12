@@ -1,0 +1,178 @@
+import React, { useMemo, useState } from 'react';
+import { ExecutedResponse } from '../../types/request';
+import { JsonCodeEditor } from '../../components/common/JsonCodeEditor';
+import { AlertTriangle, Check, Copy } from 'lucide-react';
+
+interface ResponsePaneProps {
+  response: ExecutedResponse | null;
+  running: boolean;
+  compact?: boolean;
+}
+
+type ResponseTab = 'pretty' | 'raw' | 'headers';
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function statusColor(status: number): string {
+  if (status === 0) return 'text-error';
+  if (status < 300) return 'text-emerald-400';
+  if (status < 400) return 'text-sky-400';
+  if (status < 500) return 'text-amber-400';
+  return 'text-error';
+}
+
+/** Pretty-print JSON bodies; leave anything else untouched. */
+export function prettifyBody(body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+
+export const ResponsePane: React.FC<ResponsePaneProps> = ({ response, running, compact }) => {
+  const [tab, setTab] = useState<ResponseTab>('pretty');
+  const [copied, setCopied] = useState(false);
+
+  const pretty = useMemo(() => (response ? prettifyBody(response.body) : ''), [response]);
+
+  const copy = async () => {
+    if (!response) return;
+    await navigator.clipboard.writeText(response.body);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1200);
+  };
+
+  return (
+    <div
+      className={`flex flex-col min-h-0 bg-surface-dim ${compact ? 'flex-[1.4]' : 'flex-1'}`}
+    >
+      {/* Status line */}
+      <div className="flex items-center justify-between px-md py-[6px] border-b border-outline-variant bg-surface-container-lowest shrink-0 gap-md">
+        {response ? (
+          <div className="flex items-center gap-md font-code-sm text-code-sm min-w-0">
+            <div className="flex items-center gap-xs">
+              <span className="text-on-surface-variant">Status:</span>
+              <span className={`font-bold flex items-center gap-xs ${statusColor(response.status)}`}>
+                {response.status === 0 ? 'Failed' : `${response.status} ${response.status_text}`}
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    response.status === 0
+                      ? 'bg-error'
+                      : response.status < 400
+                        ? 'bg-emerald-400'
+                        : 'bg-amber-400'
+                  }`}
+                />
+              </span>
+            </div>
+            <div className="flex items-center gap-xs text-on-surface-variant">
+              <span>Time:</span>
+              <span className="text-on-surface font-semibold">{response.time_ms} ms</span>
+            </div>
+            <div className="flex items-center gap-xs text-on-surface-variant">
+              <span>Size:</span>
+              <span className="text-on-surface font-semibold">
+                {formatBytes(response.size_bytes)}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <span className="font-code-sm text-code-sm text-on-surface-variant">
+            {running ? 'Sending request…' : 'No response yet — press Send.'}
+          </span>
+        )}
+
+        {response && (
+          <button
+            onClick={copy}
+            className="text-on-surface-variant hover:text-on-surface transition-colors shrink-0"
+            title="Copy response body"
+            aria-label="Copy response body"
+          >
+            {copied ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+          </button>
+        )}
+      </div>
+
+      {/* Resolved URL — makes environment interpolation visible */}
+      {response?.resolved_url && (
+        <div className="px-md py-1 border-b border-outline-variant bg-surface-container-lowest shrink-0 font-mono text-[11px] text-on-surface-variant truncate">
+          <span className="text-on-surface-variant/70 mr-1.5">{response.method}</span>
+          {response.resolved_url}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex px-md border-b border-outline-variant bg-surface-container-low shrink-0 h-8">
+        {(['pretty', 'raw', 'headers'] as ResponseTab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`px-sm h-full font-label-md text-label-md border-b-2 capitalize transition-colors flex items-center gap-xs ${
+              tab === t
+                ? 'text-primary border-primary'
+                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-variant border-transparent'
+            }`}
+          >
+            {t}
+            {t === 'headers' && response && response.headers.length > 0 && (
+              <span className="text-[10px] bg-surface-variant px-[4px] rounded">
+                {response.headers.length}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Body */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {response?.error ? (
+          <div className="p-md flex items-start gap-2 text-error font-mono text-xs select-text">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{response.error}</span>
+          </div>
+        ) : !response ? (
+          <div className="flex-1 flex items-center justify-center text-on-surface-variant font-mono text-xs">
+            {running ? 'Waiting for the server…' : 'The response body will appear here.'}
+          </div>
+        ) : tab === 'headers' ? (
+          <div className="flex-1 overflow-auto font-mono text-xs">
+            {response.headers.map((h, i) => (
+              <div
+                key={`${h.key}-${i}`}
+                className="flex border-b border-outline-variant/40 px-md py-1 gap-md"
+              >
+                <span className="text-secondary w-64 shrink-0 truncate">{h.key}</span>
+                <span className="text-on-surface break-all">{h.value}</span>
+              </div>
+            ))}
+            {response.headers.length === 0 && (
+              <div className="p-md text-on-surface-variant">No response headers.</div>
+            )}
+          </div>
+        ) : tab === 'raw' ? (
+          <pre className="flex-1 overflow-auto m-0 p-md font-mono text-xs text-on-surface whitespace-pre-wrap break-all select-text">
+            {response.body}
+          </pre>
+        ) : (
+          <JsonCodeEditor
+            label="Response Body"
+            value={pretty}
+            onChange={() => undefined}
+            readOnly
+            badgeColor="bg-emerald-400"
+          />
+        )}
+      </div>
+    </div>
+  );
+};

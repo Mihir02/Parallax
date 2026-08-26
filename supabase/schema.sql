@@ -42,12 +42,19 @@ alter table public.teams enable row level security;
 
 create table if not exists public.team_members (
   team_id uuid not null references public.teams(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
+  -- References profiles (not auth.users) so PostgREST can join member rows to
+  -- display names; profiles itself cascades from auth.users.
+  user_id uuid not null references public.profiles(id) on delete cascade,
   role text not null default 'member' check (role in ('owner', 'member')),
   created_at timestamptz not null default now(),
   primary key (team_id, user_id)
 );
 alter table public.team_members enable row level security;
+
+-- Migration for installs created before the FK target changed.
+alter table public.team_members drop constraint if exists team_members_user_id_fkey;
+alter table public.team_members add constraint team_members_user_id_fkey
+  foreign key (user_id) references public.profiles(id) on delete cascade;
 
 create table if not exists public.team_invitations (
   id uuid primary key default gen_random_uuid(),
@@ -57,9 +64,17 @@ create table if not exists public.team_invitations (
   token uuid not null default gen_random_uuid(),
   invited_by uuid not null references auth.users(id),
   created_at timestamptz not null default now(),
-  accepted_at timestamptz
+  accepted_at timestamptz,
+  -- Denormalized so invitees can see which team invited them: RLS hides the
+  -- team row itself from non-members.
+  team_name text not null default ''
 );
 alter table public.team_invitations enable row level security;
+alter table public.team_invitations add column if not exists team_name text not null default '';
+update public.team_invitations inv
+  set team_name = t.name
+  from public.teams t
+  where t.id = inv.team_id and inv.team_name = '';
 
 -- Membership checks as SECURITY DEFINER so policies can use them without
 -- recursing into team_members' own RLS.
@@ -184,8 +199,11 @@ begin
     return inv;
   end if;
 
-  insert into team_invitations (team_id, email, role, invited_by)
-  values (t, normalized, invite_role, auth.uid())
+  insert into team_invitations (team_id, email, role, invited_by, team_name)
+  values (
+    t, normalized, invite_role, auth.uid(),
+    coalesce((select name from teams where id = t), '')
+  )
   returning * into inv;
   return inv;
 end $$;

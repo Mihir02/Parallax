@@ -24,7 +24,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
   const submit = async () => {
     const ok = mode === 'signin' ? await signIn(email, password) : await signUp(email, password);
-    if (ok && mode === 'signin') close();
+    // Sign-up with confirmations disabled yields a session immediately —
+    // close just like a sign-in; otherwise stay open to show the email notice.
+    const awaiting = useAuthStore.getState().awaitingEmailConfirmation;
+    if (ok && (mode === 'signin' || !awaiting)) close();
   };
 
   const fieldClass =

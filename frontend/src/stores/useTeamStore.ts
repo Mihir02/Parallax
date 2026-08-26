@@ -64,9 +64,14 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const sb = requireSupabase();
+      const uid = (await sb.auth.getUser()).data.user?.id;
+      if (!uid) return;
+      // RLS lets members see every membership row of their teams, so this must
+      // filter to the signed-in user or each team appears once per member.
       const { data, error } = await sb
         .from('team_members')
-        .select('role, teams ( id, name, created_by )');
+        .select('role, teams ( id, name, created_by )')
+        .eq('user_id', uid);
       if (error) throw error;
 
       const teams: Team[] = (data ?? [])
@@ -109,25 +114,37 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     try {
       const sb = requireSupabase();
       const [membersRes, invitesRes] = await Promise.all([
-        sb
-          .from('team_members')
-          .select('user_id, role, profiles ( email, display_name )')
-          .eq('team_id', teamId),
+        sb.from('team_members').select('user_id, role').eq('team_id', teamId),
         sb
           .from('team_invitations')
-          .select('id, team_id, email, role, token, created_at')
+          .select('*')
           .eq('team_id', teamId)
           .is('accepted_at', null),
       ]);
       if (membersRes.error) throw membersRes.error;
       if (invitesRes.error) throw invitesRes.error;
 
+      // Fetch profiles as a second query rather than a PostgREST embed — the
+      // embed requires a direct FK to profiles, which older schema installs
+      // (FK to auth.users) don't have.
+      const memberRows = membersRes.data ?? [];
+      const ids = memberRows.map((r: any) => r.user_id);
+      const profilesById = new Map<string, { email: string; display_name: string | null }>();
+      if (ids.length > 0) {
+        const { data: profs, error: profErr } = await sb
+          .from('profiles')
+          .select('id, email, display_name')
+          .in('id', ids);
+        if (profErr) throw profErr;
+        (profs ?? []).forEach((p: any) => profilesById.set(p.id, p));
+      }
+
       set({
-        members: (membersRes.data ?? []).map((r: any) => ({
+        members: memberRows.map((r: any) => ({
           user_id: r.user_id,
           role: r.role,
-          email: r.profiles?.email ?? '(unknown)',
-          display_name: r.profiles?.display_name ?? null,
+          email: profilesById.get(r.user_id)?.email ?? '(unknown)',
+          display_name: profilesById.get(r.user_id)?.display_name ?? null,
         })),
         teamInvitations: invitesRes.data ?? [],
       });
@@ -144,7 +161,7 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       if (!email) return;
       const { data, error } = await sb
         .from('team_invitations')
-        .select('id, team_id, email, role, token, created_at, teams ( name )')
+        .select('*')
         .eq('email', email)
         .is('accepted_at', null);
       if (error) throw error;
@@ -156,7 +173,9 @@ export const useTeamStore = create<TeamState>((set, get) => ({
           role: r.role,
           token: r.token,
           created_at: r.created_at,
-          team_name: r.teams?.name,
+          // Denormalized by the invite RPC (newer schema); RLS hides the team
+          // row itself from non-members, so an embed can't resolve the name.
+          team_name: r.team_name || undefined,
         })),
       });
     } catch (err: any) {

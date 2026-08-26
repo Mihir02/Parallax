@@ -18,6 +18,7 @@ import {
 } from '../features/request-editor/scripting';
 import { useEnvironmentStore } from './useEnvironmentStore';
 import { EnvironmentEntity } from '../types/environment';
+import { insertRequestLogCloud, isCloudMode } from '../api/data';
 
 export type RequestPanel = 'params' | 'headers' | 'auth' | 'body' | 'scripts';
 
@@ -68,6 +69,41 @@ function environmentOf(spec: RequestSpec): EnvironmentEntity | null {
     useEnvironmentStore.getState().environments.find((e) => e.id === spec.environment_id) ??
     null
   );
+}
+
+/** In cloud mode the frontend writes the request log to Supabase. */
+async function logRequestToCloud(
+  spec: RequestSpec,
+  env: EnvironmentEntity | null,
+  source: 'editor' | 'multi_window',
+  response: ExecutedResponse
+) {
+  if (!isCloudMode()) return;
+  try {
+    await insertRequestLogCloud({
+      summary: {
+        method: response.method,
+        url: response.resolved_url,
+        status: response.status,
+        status_text: response.status_text,
+        time_ms: response.time_ms,
+        size_bytes: response.size_bytes,
+        env_name: env?.name ?? '',
+        source,
+        error: response.error,
+        response_truncated: false,
+      },
+      detail: {
+        env_id: spec.environment_id ?? '',
+        content_type: response.content_type,
+        request_json: JSON.stringify(spec),
+        response_body: response.body,
+        response_headers_json: JSON.stringify(response.headers),
+      },
+    });
+  } catch (err) {
+    console.error('Could not write request log to Supabase:', err);
+  }
 }
 
 /** Persist pm.environment.set(...) updates back to the environment. */
@@ -241,7 +277,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
         void persistEnvUpdates(env, pre.envUpdates);
 
-        const result = await executeRequest(pre.spec, 'editor');
+        const result = await executeRequest(pre.spec, 'editor', !isCloudMode());
+        void logRequestToCloud(pre.spec, env, 'editor', result.response);
 
         // Test script runs against the received response.
         const tests = runTestScript(tab.request, env, result.response);

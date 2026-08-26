@@ -122,6 +122,20 @@ pub struct ImportEnvironmentPayload {
     pub content: String,
 }
 
+/// Parse an environment definition WITHOUT persisting — cloud mode stores the
+/// result in Supabase from the frontend.
+pub async fn handle_parse_environment(
+    Json(payload): Json<ImportEnvironmentPayload>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let parsed = PostmanEnvParser::parse(&payload.content)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))))?;
+    Ok(Json(json!({
+        "name": parsed.name,
+        "base_url": parsed.base_url,
+        "variables": parsed.variables,
+    })))
+}
+
 /// Import a Postman environment export (or Parallax's own export shape) and
 /// create it as a regular environment.
 pub async fn handle_import_environment(

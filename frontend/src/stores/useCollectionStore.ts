@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 import { Collection, CollectionEndpoint } from '../types/collection';
+import { describeError } from '../api/client';
 import {
-  createCollection,
-  deleteCollection,
-  describeError,
-  getCollections,
-  importCollection,
-  updateCollection,
-} from '../api/client';
+  createCollectionNamed,
+  importCollectionContent,
+  listCollections,
+  removeCollection,
+  saveCollection,
+} from '../api/data';
 import { useEditorStore } from './useEditorStore';
 
 /** A request selected from the collection tree, addressed by collection + endpoint. */
@@ -69,7 +69,7 @@ async function mutateCollection(
   const next = fn(collection);
   if (!next) return null;
   try {
-    await updateCollection(next);
+    await saveCollection(next);
     await useCollectionStore.getState().load(true);
     return next;
   } catch (err) {
@@ -89,7 +89,7 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
     if (get().loaded && !force) return;
     set({ loading: true, error: null });
     try {
-      set({ collections: await getCollections(), loaded: true });
+      set({ collections: await listCollections(), loaded: true });
     } catch (err) {
       set({ error: describeError(err, 'Could not load collections.') });
     } finally {
@@ -99,14 +99,14 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
 
   importFromJson: async (content) => {
     // Errors propagate so the import dialog can show the parser's message.
-    const collection = await importCollection(content);
+    const collection = await importCollectionContent(content);
     await get().load(true);
     return collection;
   },
 
   create: async (name) => {
     try {
-      const collection = await createCollection(name);
+      const collection = await createCollectionNamed(name);
       await get().load(true);
       return collection;
     } catch (err) {
@@ -248,7 +248,7 @@ export const useCollectionStore = create<CollectionState>((set, get) => ({
 
   remove: async (id) => {
     try {
-      await deleteCollection(id);
+      await removeCollection(id);
       // Editor tabs bound to this collection become unsaved scratch tabs.
       useEditorStore.getState().unbindCollection(id);
       await get().load(true);

@@ -57,6 +57,10 @@ fn api_routes() -> Router<Db> {
             post(collections::handle_import_collection),
         )
         .route(
+            "/api/collections/parse",
+            post(collections::handle_parse_collection),
+        )
+        .route(
             "/api/collections/:id",
             axum::routing::put(collections::handle_update_collection)
                 .delete(collections::handle_delete_collection),
@@ -70,6 +74,10 @@ fn api_routes() -> Router<Db> {
         .route(
             "/api/environments/import",
             post(environments::handle_import_environment),
+        )
+        .route(
+            "/api/environments/parse",
+            post(environments::handle_parse_environment),
         )
         .route(
             "/api/environments/:id",

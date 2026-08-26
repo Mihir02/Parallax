@@ -3,6 +3,7 @@ import { DiffNode } from '../types/diff';
 import { HistoryItem, compareDiff, describeError } from '../api/client';
 import { findJsonError } from '../components/common/JsonCodeEditor';
 import { useComparisonStore } from './useComparisonStore';
+import { insertComparisonCloud, isCloudMode, strategyLabel } from '../api/data';
 
 export type QuickCompareViewMode = 'split' | 'tree' | 'json';
 
@@ -77,6 +78,7 @@ export const useQuickCompareStore = create<QuickCompareState>((set, get) => ({
 
     set({ loading: true, error: null });
     try {
+      const cloud = isCloudMode();
       const res = await compareDiff({
         left: JSON.parse(leftInput),
         right: JSON.parse(rightInput),
@@ -85,8 +87,36 @@ export const useQuickCompareStore = create<QuickCompareState>((set, get) => ({
         right_label: rightLabel,
         left_raw: leftInput,
         right_raw: rightInput,
-        save_to_history: persist,
+        save_to_history: persist && !cloud,
       });
+      if (persist && cloud) {
+        const agg = res.diff_tree.agg;
+        void insertComparisonCloud({
+          comparison_type: 'JSON Compare',
+          source: 'User Input',
+          endpoint_name: '',
+          method: '',
+          path: '',
+          left_label: leftLabel,
+          right_label: rightLabel,
+          env_a_name: '',
+          env_b_name: '',
+          status_a: 0,
+          status_b: 0,
+          time_a_ms: 0,
+          time_b_ms: 0,
+          added_count: agg.added,
+          removed_count: agg.removed,
+          modified_count: agg.modified,
+          structural_count: agg.structural,
+          left_json: leftInput,
+          right_json: rightInput,
+          array_strategy: strategyLabel(overrides),
+          overrides_json: JSON.stringify(overrides),
+          left_request_json: '',
+          right_request_json: '',
+        }).catch((err) => console.error('Could not write comparison history:', err));
+      }
       set({ diffTree: res.diff_tree, activeDiffIndex: 0 });
     } catch (err) {
       set({ error: describeError(err, 'Could not reach the Parallax backend on port 8787.') });

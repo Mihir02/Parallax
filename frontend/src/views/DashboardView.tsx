@@ -1,11 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  HistoryItem,
-  RequestHistorySummary,
-  describeError,
-  getHistory,
-  getRequestHistory,
-} from '../api/client';
+import { HistoryItem, RequestHistorySummary, describeError } from '../api/client';
+import { listComparisons, listRequestLog } from '../api/data';
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
 import { useCollectionStore } from '../stores/useCollectionStore';
 import { useUiStore } from '../stores/useUiStore';
@@ -172,7 +167,7 @@ export const DashboardView: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [comp, reqs] = await Promise.all([getHistory(), getRequestHistory(500)]);
+      const [comp, reqs] = await Promise.all([listComparisons(), listRequestLog(500)]);
       setComparisons(comp);
       setRequests(reqs);
     } catch (err) {

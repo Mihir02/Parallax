@@ -28,6 +28,13 @@ pub async fn handle_execute_request(
     let env = environment_for(&db, &payload.request);
     let response = RequestEngine::execute(&payload.request, &env).await;
 
+    if !payload.log {
+        return Json(ExecuteRequestResponse {
+            execution_id: format!("exec_{}", Uuid::new_v4().simple()),
+            response,
+        });
+    }
+
     request_history::insert_logged(
         &db,
         RequestHistoryRecord {

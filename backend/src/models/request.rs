@@ -123,12 +123,20 @@ impl Default for RequestSpec {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ExecuteRequestPayload {
     pub request: RequestSpec,
     /// Where the send originated ("editor" | "multi_window"), for the request log.
     #[serde(default)]
     pub source: Option<String>,
+    /// When false the send is not written to the local request log — used by
+    /// cloud mode, where the frontend persists history to Supabase instead.
+    #[serde(default = "default_true")]
+    pub log: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

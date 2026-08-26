@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { HistoryItem, getHistory } from '../api/client';
+import { HistoryItem } from '../api/client';
+import { listComparisons } from '../api/data';
 import { useCollectionStore } from '../stores/useCollectionStore';
 import { useEnvironmentStore } from '../stores/useEnvironmentStore';
 import { useEditorStore } from '../stores/useEditorStore';
@@ -59,7 +60,7 @@ export const ApiClientPrototypeView: React.FC<ApiClientPrototypeViewProps> = ({ 
   useEffect(() => {
     void loadCollections();
     void loadEnvironments();
-    getHistory()
+    listComparisons()
       .then((items) => setRecent(items.slice(0, 5)))
       .catch(() => setRecent([]));
   }, [loadCollections, loadEnvironments]);

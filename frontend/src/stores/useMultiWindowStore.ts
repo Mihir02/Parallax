@@ -11,6 +11,12 @@ import {
 import { parseRequestSpec } from '../features/collections/endpointSpec';
 import { runPreRequestScript } from '../features/request-editor/scripting';
 import { useEnvironmentStore } from './useEnvironmentStore';
+import {
+  insertComparisonCloud,
+  insertRequestLogCloud,
+  isCloudMode,
+  strategyLabel,
+} from '../api/data';
 
 /** Apply a window's pre-request script; null spec means the send must abort. */
 function applyPreRequest(spec: RequestSpec): { spec: RequestSpec | null; error: string | null } {
@@ -226,7 +232,34 @@ export const useMultiWindowStore = create<MultiWindowState>((set, get) => {
           });
           return;
         }
-        const result = await executeRequest(pre.spec, 'multi_window');
+        const result = await executeRequest(pre.spec, 'multi_window', !isCloudMode());
+        if (isCloudMode()) {
+          const env =
+            useEnvironmentStore
+              .getState()
+              .environments.find((e) => e.id === pre.spec!.environment_id) ?? null;
+          void insertRequestLogCloud({
+            summary: {
+              method: result.response.method,
+              url: result.response.resolved_url,
+              status: result.response.status,
+              status_text: result.response.status_text,
+              time_ms: result.response.time_ms,
+              size_bytes: result.response.size_bytes,
+              env_name: env?.name ?? '',
+              source: 'multi_window',
+              error: result.response.error,
+              response_truncated: false,
+            },
+            detail: {
+              env_id: pre.spec.environment_id ?? '',
+              content_type: result.response.content_type,
+              request_json: JSON.stringify(pre.spec),
+              response_body: result.response.body,
+              response_headers_json: JSON.stringify(result.response.headers),
+            },
+          }).catch((err) => console.error('Could not write request log:', err));
+        }
         patchWindow(id, { response: result.response });
       } catch (err) {
         patchWindow(id, {
@@ -282,14 +315,51 @@ export const useMultiWindowStore = create<MultiWindowState>((set, get) => {
           return;
         }
 
+        const cloud = isCloudMode();
         const result = await compareRequests({
           left: preLeft.spec,
           right: preRight.spec,
           left_label: left.label,
           right_label: right.label,
           overrides,
-          save_to_history: persist,
+          save_to_history: persist && !cloud,
         });
+
+        if (persist && cloud) {
+          const agg = result.diff_tree?.agg ?? {
+            added: 0,
+            removed: 0,
+            modified: 0,
+            structural: 0,
+          };
+          const envName = (id2: string | null) =>
+            useEnvironmentStore.getState().environments.find((e) => e.id === id2)?.name ?? '';
+          void insertComparisonCloud({
+            comparison_type: 'API Compare',
+            source: 'API Response',
+            endpoint_name: result.left.resolved_url,
+            method: result.left.method,
+            path: result.left.resolved_url,
+            left_label: result.left_label,
+            right_label: result.right_label,
+            env_a_name: envName(left.request.environment_id),
+            env_b_name: envName(right.request.environment_id),
+            status_a: result.left.status,
+            status_b: result.right.status,
+            time_a_ms: result.left.time_ms,
+            time_b_ms: result.right.time_ms,
+            added_count: agg.added,
+            removed_count: agg.removed,
+            modified_count: agg.modified,
+            structural_count: agg.structural,
+            left_json: result.left.body,
+            right_json: result.right.body,
+            array_strategy: strategyLabel(overrides),
+            overrides_json: JSON.stringify(overrides),
+            left_request_json: JSON.stringify(left.request),
+            right_request_json: JSON.stringify(right.request),
+          }).catch((err) => console.error('Could not write comparison history:', err));
+        }
         patchWindow(leftId, { response: result.left });
         patchWindow(rightId, { response: result.right });
         patchPair(key, {

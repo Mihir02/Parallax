@@ -7,7 +7,8 @@ export type ScreenId =
   | 'multi_window'
   | 'dashboard'
   | 'history'
-  | 'environments';
+  | 'environments'
+  | 'teams';
 
 export type HistoryTab = 'comparisons' | 'requests';
 

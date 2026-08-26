@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 import { EnvVariable, EnvironmentEntity, UpsertEnvironmentPayload } from '../types/environment';
+import { describeError } from '../api/client';
 import {
-  createEnvironment,
-  deleteEnvironment,
-  describeError,
-  getEnvironments,
-  importEnvironment,
-  updateEnvironment,
-} from '../api/client';
+  createEnvironmentData,
+  importEnvironmentContent,
+  listEnvironments,
+  removeEnvironment,
+  updateEnvironmentData,
+} from '../api/data';
 
 /** Unsaved edits for the environment editor; survives screen switches. */
 export interface EnvironmentDraft {
@@ -51,7 +51,7 @@ export const useEnvironmentStore = create<EnvironmentState>((set, get) => ({
     if (get().loaded && !force) return;
     set({ loading: true, error: null });
     try {
-      set({ environments: await getEnvironments(), loaded: true });
+      set({ environments: await listEnvironments(), loaded: true });
     } catch (err) {
       set({ error: describeError(err, 'Could not load environments.') });
     } finally {
@@ -61,7 +61,7 @@ export const useEnvironmentStore = create<EnvironmentState>((set, get) => ({
 
   create: async (payload) => {
     try {
-      const env = await createEnvironment(payload);
+      const env = await createEnvironmentData(payload);
       await get().load(true);
       return env;
     } catch (err) {
@@ -72,7 +72,7 @@ export const useEnvironmentStore = create<EnvironmentState>((set, get) => ({
 
   importFromJson: async (content) => {
     // Errors propagate so the import modal can show the parser's message.
-    const env = await importEnvironment(content);
+    const env = await importEnvironmentContent(content);
     await get().load(true);
     set({ selectedId: env.id, draft: null });
     return env;
@@ -80,7 +80,7 @@ export const useEnvironmentStore = create<EnvironmentState>((set, get) => ({
 
   update: async (id, payload) => {
     try {
-      const env = await updateEnvironment(id, payload);
+      const env = await updateEnvironmentData(id, payload);
       await get().load(true);
       return env;
     } catch (err) {
@@ -91,7 +91,7 @@ export const useEnvironmentStore = create<EnvironmentState>((set, get) => ({
 
   remove: async (id) => {
     try {
-      await deleteEnvironment(id);
+      await removeEnvironment(id);
       await get().load(true);
       return true;
     } catch (err) {

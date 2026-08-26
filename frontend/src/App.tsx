@@ -6,14 +6,21 @@ import { MultiWindowView } from './views/MultiWindowView';
 import { DashboardView } from './views/DashboardView';
 import { HistoryView } from './views/HistoryView';
 import { ManageEnvironmentsView } from './views/ManageEnvironmentsView';
+import { TeamsView } from './views/TeamsView';
 import { CollectionTree } from './features/collections/CollectionTree';
 import { ImportModal } from './features/collections/ImportModal';
+import { AuthModal } from './features/account/AuthModal';
+import { AccountPanel } from './features/account/AccountPanel';
 import { useCollectionStore } from './stores/useCollectionStore';
+import { useEnvironmentStore } from './stores/useEnvironmentStore';
 import { useQuickCompareStore } from './stores/useQuickCompareStore';
 import { useMultiWindowStore } from './stores/useMultiWindowStore';
+import { useAuthStore } from './stores/useAuthStore';
+import { useTeamStore } from './stores/useTeamStore';
 import { ScreenId, useUiStore } from './stores/useUiStore';
 import { useDragResize } from './components/common/SplitPane';
 import { HistoryItem } from './api/client';
+import { isCloudMode } from './api/data';
 import { useState } from 'react';
 
 export type { ScreenId };
@@ -26,6 +33,7 @@ const NAV_ITEMS: { id: ScreenId; icon: string; label: string }[] = [
   { id: 'dashboard', icon: 'monitoring', label: 'Dashboard' },
   { id: 'history', icon: 'history', label: 'History' },
   { id: 'environments', icon: 'cloud', label: 'Environments' },
+  { id: 'teams', icon: 'group', label: 'Teams' },
 ];
 
 export const App: React.FC = () => {
@@ -37,11 +45,38 @@ export const App: React.FC = () => {
   const toggleSidebarCollapsed = useUiStore((s) => s.toggleSidebarCollapsed);
 
   const loadCollections = useCollectionStore((s) => s.load);
+  const loadEnvironments = useEnvironmentStore((s) => s.load);
   const [importOpen, setImportOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+
+  const initAuth = useAuthStore((s) => s.init);
+  const authUser = useAuthStore((s) => s.user);
+  const loadTeams = useTeamStore((s) => s.loadTeams);
+  const loadMyInvitations = useTeamStore((s) => s.loadMyInvitations);
+  const resetTeams = useTeamStore((s) => s.reset);
+  const activeTeamId = useTeamStore((s) => s.activeTeamId);
+  const activeTeamName = useTeamStore(
+    (s) => s.teams.find((t) => t.id === s.activeTeamId)?.name ?? null
+  );
 
   useEffect(() => {
-    void loadCollections();
-  }, [loadCollections]);
+    initAuth();
+  }, [initAuth]);
+
+  // Signing in/out switches the data source; team changes switch the scope.
+  // Either way every cached list must reload from the right place.
+  useEffect(() => {
+    if (authUser) {
+      void loadTeams().then(() => loadMyInvitations());
+    } else {
+      resetTeams();
+    }
+  }, [authUser, loadTeams, loadMyInvitations, resetTeams]);
+
+  useEffect(() => {
+    void loadCollections(true);
+    void loadEnvironments(true);
+  }, [authUser, activeTeamId, loadCollections, loadEnvironments]);
 
   /** Send a comparison history entry back to the screen that produced it. */
   const handleRestoreComparison = useCallback(
@@ -103,6 +138,9 @@ export const App: React.FC = () => {
               </span>
             </button>
           </div>
+
+          {/* Account & team */}
+          <AccountPanel collapsed={sidebarCollapsed} onOpenAuth={() => setAuthOpen(true)} />
 
           {/* Navigation */}
           <nav className="flex flex-col py-sm gap-[2px] px-xs shrink-0 border-b border-outline-variant">
@@ -201,16 +239,20 @@ export const App: React.FC = () => {
           <HistoryView onRestoreComparison={handleRestoreComparison} />
         )}
         {activeScreen === 'environments' && <ManageEnvironmentsView />}
+        {activeScreen === 'teams' && <TeamsView onOpenAuth={() => setAuthOpen(true)} />}
       </div>
 
       <ImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
+      <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
 
       {/* Status footer */}
       <footer className="fixed bottom-0 w-full flex justify-between items-center px-md h-8 z-40 bg-surface-container-lowest border-t border-outline-variant select-none">
         <div className="flex items-center gap-sm">
           <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="font-label-md text-label-md text-tertiary">
-            Rust engine · 127.0.0.1:8787
+            {isCloudMode() && activeTeamName
+              ? `Cloud sync · ${activeTeamName}`
+              : 'Local · SQLite'}
           </span>
         </div>
         <div className="flex items-center gap-md">

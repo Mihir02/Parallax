@@ -42,6 +42,16 @@ pub async fn handle_get_collections(
     Ok(Json(cols))
 }
 
+/// Parse a Postman v2.x collection WITHOUT persisting — cloud mode stores the
+/// result in Supabase from the frontend.
+pub async fn handle_parse_collection(
+    Json(payload): Json<ImportCollectionRequest>,
+) -> Result<Json<Collection>, ApiError> {
+    let collection = PostmanParser::parse(&payload.content)
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))))?;
+    Ok(Json(collection))
+}
+
 /// Parse a Postman v2.x collection and persist it so the sidebar tree survives
 /// a reload.
 pub async fn handle_import_collection(

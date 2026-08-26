@@ -56,11 +56,14 @@ export type RequestSource = 'editor' | 'multi_window';
 
 export async function executeRequest(
   request: RequestSpec,
-  source: RequestSource = 'editor'
+  source: RequestSource = 'editor',
+  /** false = skip the local SQLite request log (cloud mode logs to Supabase). */
+  log = true
 ): Promise<ExecuteRequestResponse> {
   const { data } = await apiClient.post<ExecuteRequestResponse>('/api/request/execute', {
     request,
     source,
+    log,
   });
   return data;
 }

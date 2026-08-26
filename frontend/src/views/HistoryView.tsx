@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { HistoryItem, RequestHistorySummary, describeError } from '../api/client';
 import {
-  HistoryItem,
-  RequestHistorySummary,
-  deleteHistoryItem,
-  deleteRequestHistoryEntry,
-  describeError,
-  getHistory,
-  getRequestHistory,
-  getRequestHistoryEntry,
-} from '../api/client';
+  getRequestLogEntry,
+  listComparisons,
+  listRequestLog,
+  removeComparison,
+  removeRequestLogEntry,
+} from '../api/data';
 import { RequestHistoryTable } from '../features/history/RequestHistoryTable';
 import { useEditorStore } from '../stores/useEditorStore';
 import { useUiStore } from '../stores/useUiStore';
@@ -59,7 +57,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onRestoreComparison })
     setLoading(true);
     setError(null);
     try {
-      const [comp, reqs] = await Promise.all([getHistory(), getRequestHistory(300)]);
+      const [comp, reqs] = await Promise.all([listComparisons(), listRequestLog(300)]);
       setComparisons(comp);
       setRequests(reqs);
     } catch (err) {
@@ -78,10 +76,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onRestoreComparison })
     [comparisons, filterType]
   );
 
-  const removeComparison = async (event: React.MouseEvent, id: string) => {
+  const handleRemoveComparison = async (event: React.MouseEvent, id: string) => {
     event.stopPropagation();
     try {
-      await deleteHistoryItem(id);
+      await removeComparison(id);
       setComparisons((prev) => prev.filter((i) => i.id !== id));
     } catch (err) {
       setError(describeError(err, 'Could not delete that history entry.'));
@@ -90,7 +88,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onRestoreComparison })
 
   const removeRequest = async (id: string) => {
     try {
-      await deleteRequestHistoryEntry(id);
+      await removeRequestLogEntry(id);
       setRequests((prev) => prev.filter((i) => i.id !== id));
     } catch (err) {
       setError(describeError(err, 'Could not delete that request entry.'));
@@ -99,7 +97,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onRestoreComparison })
 
   const openRequest = async (summary: RequestHistorySummary) => {
     try {
-      const entry = await getRequestHistoryEntry(summary.id);
+      const entry = await getRequestLogEntry(summary.id);
       openFromRequestHistory(entry);
       setActiveScreen('request_editor');
     } catch (err) {
@@ -280,7 +278,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ onRestoreComparison })
                       <span
                         role="button"
                         tabIndex={-1}
-                        onClick={(e) => void removeComparison(e, item.id)}
+                        onClick={(e) => void handleRemoveComparison(e, item.id)}
                         title="Delete this entry"
                         className="opacity-0 group-hover:opacity-100 text-on-surface-variant hover:text-error transition-all cursor-pointer"
                       >

@@ -98,7 +98,9 @@ export const App: React.FC = () => {
   const sidebarResize = useDragResize((clientX) => setSidebarWidth(clientX));
 
   return (
-    <div className="bg-surface-dim text-on-surface h-screen w-full overflow-hidden flex flex-col font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-container">
+    // Selection keeps each element's own text color — forcing a selection text
+    // color turned CodeMirror tokens into unreadable navy-on-navy.
+    <div className="bg-surface-dim text-on-surface h-screen w-full overflow-hidden flex flex-col font-body-md text-body-md antialiased selection:bg-primary-container/50">
       {linkError && (
         <div className="flex items-start gap-sm px-md py-2 bg-error-container/25 border-b border-error/40 text-error shrink-0 z-20">
           <span className="material-symbols-outlined text-[18px] shrink-0">link_off</span>

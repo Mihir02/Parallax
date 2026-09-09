@@ -79,11 +79,12 @@ export const SecurityCard: React.FC = () => {
         </div>
 
         {enrollment && (
-          <div className="flex flex-col sm:flex-row gap-md pt-sm border-t border-outline-variant">
-            <div
-              className="w-36 h-36 shrink-0 bg-white rounded p-1 [&>svg]:w-full [&>svg]:h-full"
-              // Supabase returns the QR as an SVG string for exactly this use.
-              dangerouslySetInnerHTML={{ __html: enrollment.qrSvg }}
+          <div className="flex flex-col sm:flex-row gap-md pt-sm border-t border-outline-variant items-start">
+            {/* Supabase returns the QR as a data URI — render it as an image. */}
+            <img
+              src={enrollment.qrSvg}
+              alt="Scan this QR with your authenticator app"
+              className="w-36 h-36 shrink-0 bg-white rounded p-1 object-contain"
             />
             <div className="flex flex-col gap-2 flex-1 min-w-0">
               <p className="font-body-sm text-body-sm text-on-surface-variant">
@@ -102,15 +103,15 @@ export const SecurityCard: React.FC = () => {
                 <Copy className="w-3 h-3 shrink-0 text-on-surface-variant" />
                 {copied ? 'Copied!' : enrollment.secret}
               </button>
-              <div className="flex items-center gap-sm">
+              <div className="flex items-center gap-sm flex-wrap">
                 <input
                   inputMode="numeric"
                   maxLength={6}
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="First 6-digit code"
+                  placeholder="6-digit code"
                   aria-label="First authenticator code"
-                  className="w-40 bg-surface-dim border border-outline-variant rounded px-sm py-[6px] font-code-sm text-code-sm text-on-surface outline-none focus:border-primary text-center tracking-widest"
+                  className="w-36 bg-surface-dim border border-outline-variant rounded px-sm py-[6px] font-code-sm text-code-sm text-on-surface outline-none focus:border-primary text-center tracking-[0.3em] placeholder:tracking-normal"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && code.length === 6) void verify();
                   }}
@@ -124,6 +125,8 @@ export const SecurityCard: React.FC = () => {
                 </button>
                 <button
                   onClick={() => {
+                    // Discard the half-created factor so it doesn't linger.
+                    void unenrollTotp(enrollment.factorId, true);
                     setEnrollment(null);
                     setCode('');
                   }}

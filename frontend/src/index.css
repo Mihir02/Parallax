@@ -29,6 +29,14 @@
   background: #424754; /* outline-variant */
 }
 
+/* The app-wide ::selection background must not stack on CodeMirror's own
+   drawn selection layer; CM paints its highlight itself. (Never force a
+   ::selection text color here — it recolors syntax tokens unreadably.) */
+.cm-editor ::selection,
+.cm-editor::selection {
+  background-color: transparent !important;
+}
+
 .method-get { color: #00c896; } /* Green */
 .method-post { color: #ff9f1c; } /* Orange */
 .method-put { color: #3b82f6; } /* Blue */

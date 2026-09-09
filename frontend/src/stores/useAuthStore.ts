@@ -45,7 +45,7 @@ interface AuthState {
   loadFactors: () => Promise<void>;
   enrollTotp: () => Promise<TotpEnrollment | null>;
   verifyTotpEnrollment: (factorId: string, code: string) => Promise<boolean>;
-  unenrollTotp: (factorId: string) => Promise<boolean>;
+  unenrollTotp: (factorId: string, quiet?: boolean) => Promise<boolean>;
   clearError: () => void;
 }
 
@@ -228,16 +228,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return true;
   },
 
-  unenrollTotp: async (factorId) => {
+  unenrollTotp: async (factorId, quiet = false) => {
     if (!supabase) return false;
     set({ error: null });
     const { error } = await supabase.auth.mfa.unenroll({ factorId });
     if (error) {
-      set({ error: error.message });
+      if (!quiet) set({ error: error.message });
       return false;
     }
     await get().loadFactors();
-    set({ notice: 'Two-factor authentication is off.' });
+    if (!quiet) set({ notice: 'Two-factor authentication is off.' });
     return true;
   },
 

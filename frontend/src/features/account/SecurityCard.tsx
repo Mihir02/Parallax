@@ -135,11 +135,13 @@ export const SecurityCard: React.FC = () => {
                   Cancel
                 </button>
               </div>
-              {error && (
-                <span className="font-mono text-xs text-error select-text">{error}</span>
-              )}
             </div>
           </div>
+        )}
+
+        {/* Card-level so a failed enroll (before the QR exists) is visible too. */}
+        {error && (
+          <span className="font-mono text-xs text-error select-text">{error}</span>
         )}
       </div>
     </section>

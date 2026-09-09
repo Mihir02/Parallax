@@ -224,9 +224,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   enrollTotp: async () => {
     if (!supabase) return null;
     set({ error: null });
+    // An abandoned enrollment (page closed before verifying) leaves an
+    // unverified factor behind, and a later enroll with the same friendly
+    // name is rejected — sweep those out first. Unverified factors only
+    // appear in `all` (`totp` lists verified ones).
+    const { data: existing } = await supabase.auth.mfa.listFactors();
+    for (const f of existing?.all ?? []) {
+      if (f.factor_type === 'totp' && f.status !== 'verified') {
+        await supabase.auth.mfa.unenroll({ factorId: f.id });
+      }
+    }
     const { data, error } = await supabase.auth.mfa.enroll({
       factorType: 'totp',
-      friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}`,
+      friendlyName: `Authenticator ${new Date().toISOString().replace(/[:.]/g, '-')}`,
     });
     if (error || !data) {
       set({ error: error?.message ?? 'Could not start enrollment.' });

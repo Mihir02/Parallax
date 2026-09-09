@@ -10,6 +10,7 @@ import { TeamsView } from './views/TeamsView';
 import { CollectionTree } from './features/collections/CollectionTree';
 import { ImportModal } from './features/collections/ImportModal';
 import { AuthModal } from './features/account/AuthModal';
+import { ResetPasswordModal } from './features/account/ResetPasswordModal';
 import { AccountPanel } from './features/account/AccountPanel';
 import { useCollectionStore } from './stores/useCollectionStore';
 import { useEnvironmentStore } from './stores/useEnvironmentStore';
@@ -244,6 +245,7 @@ export const App: React.FC = () => {
 
       <ImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
       <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
+      <ResetPasswordModal />
 
       {/* Status footer */}
       <footer className="fixed bottom-0 w-full flex justify-between items-center px-md h-8 z-40 bg-surface-container-lowest border-t border-outline-variant select-none">

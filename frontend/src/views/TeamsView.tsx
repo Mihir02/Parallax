@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useTeamStore } from '../stores/useTeamStore';
+import { SecurityCard } from '../features/account/SecurityCard';
 import { formatTimeAgo } from './HistoryView';
 import {
   Check,
@@ -32,6 +33,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ onOpenAuth }) => {
     teamInvitations,
     myInvitations,
     error,
+    notice,
     loadTeams,
     loadTeamDetail,
     loadMyInvitations,
@@ -42,6 +44,7 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ onOpenAuth }) => {
     acceptInvitation,
     declineInvitation,
     removeMember,
+    setMemberRole,
   } = useTeamStore();
 
   const [newTeamName, setNewTeamName] = useState('');
@@ -117,6 +120,11 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ onOpenAuth }) => {
       {error && (
         <div className="px-md py-2 border-b border-outline-variant bg-error-container/20 text-error text-xs shrink-0 select-text">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div className="px-md py-2 border-b border-outline-variant bg-primary/10 text-primary text-xs shrink-0 select-text">
+          {notice}
         </div>
       )}
 
@@ -249,15 +257,35 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ onOpenAuth }) => {
                       {m.email}
                     </span>
                   </div>
-                  <span
-                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
-                      m.role === 'owner'
-                        ? 'border-tertiary/40 bg-tertiary/10 text-tertiary'
-                        : 'border-outline-variant text-on-surface-variant'
-                    }`}
-                  >
-                    {m.role}
-                  </span>
+                  {isOwner ? (
+                    <select
+                      value={m.role}
+                      onChange={(e) => {
+                        const next = e.target.value as 'owner' | 'member';
+                        if (next !== m.role) void setMemberRole(m.user_id, next);
+                      }}
+                      title="Change role (a team always keeps at least one owner)"
+                      aria-label={`Role for ${m.email}`}
+                      className={`font-mono text-[10px] px-1 py-0.5 rounded border bg-surface-dim outline-none cursor-pointer ${
+                        m.role === 'owner'
+                          ? 'border-tertiary/40 text-tertiary'
+                          : 'border-outline-variant text-on-surface-variant'
+                      }`}
+                    >
+                      <option value="owner">owner</option>
+                      <option value="member">member</option>
+                    </select>
+                  ) : (
+                    <span
+                      className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${
+                        m.role === 'owner'
+                          ? 'border-tertiary/40 bg-tertiary/10 text-tertiary'
+                          : 'border-outline-variant text-on-surface-variant'
+                      }`}
+                    >
+                      {m.role}
+                    </span>
+                  )}
                   {isOwner && m.user_id !== user.id && (
                     <button
                       onClick={() => {
@@ -308,8 +336,10 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ onOpenAuth }) => {
               </div>
             )}
             <p className="font-body-sm text-body-sm text-on-surface-variant">
-              Invitees sign in with the invited email and accept from this screen — the
-              invitation appears at the top for them automatically.
+              Invitees get a sign-in email; once they're in, the invitation appears at the top
+              of this screen for them to accept. (Supabase's built-in mailer is limited to a
+              couple of emails per hour — configure custom SMTP in the Supabase dashboard for
+              real teams.)
             </p>
 
             {/* Pending invitations */}
@@ -344,6 +374,8 @@ export const TeamsView: React.FC<TeamsViewProps> = ({ onOpenAuth }) => {
             )}
           </section>
         )}
+
+        <SecurityCard />
       </div>
     </main>
   );

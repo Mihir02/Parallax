@@ -230,9 +230,43 @@ begin
   return inv.team_id;
 end $$;
 
+-- Owners can promote members and demote owners (including other owners), but
+-- never below one remaining owner.
+create or replace function public.set_member_role(t uuid, member uuid, new_role text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  owner_count int;
+begin
+  if not public.is_team_owner(t) then
+    raise exception 'Only a team owner can change roles';
+  end if;
+  if new_role not in ('owner', 'member') then
+    raise exception 'Role must be owner or member';
+  end if;
+  if not exists (select 1 from team_members where team_id = t and user_id = member) then
+    raise exception 'That person is not a member of this team';
+  end if;
+
+  if new_role = 'member' then
+    select count(*) into owner_count
+    from team_members where team_id = t and role = 'owner';
+    if owner_count <= 1 and exists (
+      select 1 from team_members
+      where team_id = t and user_id = member and role = 'owner'
+    ) then
+      raise exception 'A team needs at least one owner — promote someone else first';
+    end if;
+  end if;
+
+  update team_members set role = new_role
+  where team_id = t and user_id = member;
+end $$;
+
 grant execute on function public.create_team(text) to authenticated;
 grant execute on function public.invite_to_team(uuid, text, text) to authenticated;
 grant execute on function public.accept_invitation(uuid) to authenticated;
+grant execute on function public.set_member_role(uuid, uuid, text) to authenticated;
 
 -- ------------------------------------------------------------- data tables
 -- Payloads are stored as jsonb mirroring Parallax's existing shapes, so local

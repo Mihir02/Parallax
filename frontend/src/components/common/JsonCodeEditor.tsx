@@ -1,5 +1,24 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ChevronRight, Check } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EditorState } from '@codemirror/state';
+import {
+  EditorView,
+  drawSelection,
+  highlightActiveLineGutter,
+  keymap,
+  lineNumbers,
+  placeholder as cmPlaceholder,
+} from '@codemirror/view';
+import {
+  HighlightStyle,
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  syntaxHighlighting,
+} from '@codemirror/language';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { json } from '@codemirror/lang-json';
+import { tags } from '@lezer/highlight';
+import { AlertCircle, Check } from 'lucide-react';
 
 interface JsonCodeEditorProps {
   label: string;
@@ -17,13 +36,16 @@ export interface JsonParseError {
   column: number | null;
 }
 
+/** Convert a character offset into 1-based line and column. */
+export function offsetToLineColumn(text: string, offset: number): { line: number; column: number } {
+  const before = text.slice(0, offset).split('\n');
+  return { line: before.length, column: before[before.length - 1].length + 1 };
+}
+
 /**
  * Byte offset of the first JSON syntax violation, or null when `text` parses.
- *
- * `JSON.parse` is the authority on validity, but engines are inconsistent about
- * reporting *where* the failure is — current V8 emits a quoted snippet with no
- * offset at all. This scanner exists purely to recover that offset so the editor
- * can point at a line and column.
+ * `JSON.parse` is the authority on validity, but engines are inconsistent
+ * about reporting *where* — current V8 emits a snippet with no offset at all.
  */
 export function locateJsonError(text: string): number | null {
   let i = 0;
@@ -32,7 +54,11 @@ export function locateJsonError(text: string): number | null {
     throw at;
   };
   const ws = () => {
-    while (i < text.length && (text[i] === ' ' || text[i] === '\t' || text[i] === '\n' || text[i] === '\r')) i += 1;
+    while (
+      i < text.length &&
+      (text[i] === ' ' || text[i] === '\t' || text[i] === '\n' || text[i] === '\r')
+    )
+      i += 1;
   };
 
   const literal = (word: string) => {
@@ -62,11 +88,10 @@ export function locateJsonError(text: string): number | null {
         }
         continue;
       }
-      // Raw control characters are not allowed inside JSON strings.
       if (c < ' ') fail(i);
       i += 1;
     }
-    fail(i); // unterminated
+    fail(i);
   };
 
   const number = () => {
@@ -104,7 +129,7 @@ export function locateJsonError(text: string): number | null {
   };
 
   const array = () => {
-    i += 1; // '['
+    i += 1;
     ws();
     if (text[i] === ']') {
       i += 1;
@@ -127,7 +152,7 @@ export function locateJsonError(text: string): number | null {
   };
 
   const object = () => {
-    i += 1; // '{'
+    i += 1;
     ws();
     if (text[i] === '}') {
       i += 1;
@@ -163,17 +188,7 @@ export function locateJsonError(text: string): number | null {
   }
 }
 
-/** Convert a character offset into 1-based line and column. */
-export function offsetToLineColumn(text: string, offset: number): { line: number; column: number } {
-  const before = text.slice(0, offset).split('\n');
-  return { line: before.length, column: before[before.length - 1].length + 1 };
-}
-
-/**
- * Locate a JSON syntax error. `JSON.parse` decides validity and supplies the
- * message; the position comes from whichever source has it — the message
- * itself, or the scanner above when the engine omits it.
- */
+/** Locate a JSON syntax error with line/column, whatever the engine reports. */
 export function findJsonError(text: string): JsonParseError | null {
   if (!text.trim()) return null;
   try {
@@ -186,129 +201,88 @@ export function findJsonError(text: string): JsonParseError | null {
     if (lineCol) {
       return { message, line: parseInt(lineCol[1], 10), column: parseInt(lineCol[2], 10) };
     }
-
     const posMatch = message.match(/position (\d+)/i);
     if (posMatch) {
       const pos = Math.min(parseInt(posMatch[1], 10), text.length);
       return { message, ...offsetToLineColumn(text, pos) };
     }
-
     const scanned = locateJsonError(text);
     if (scanned !== null) {
       return { message, ...offsetToLineColumn(text, scanned) };
     }
-
     return { message, line: null, column: null };
   }
 }
 
-type FoldMap = Map<number, number>;
+/* ------------------------------------------------- CodeMirror theming */
+
+/** Stitch-token dark theme; selection is a soft translucent primary so the
+ *  highlighted code stays readable (the old solid overlay washed it out). */
+const parallaxTheme = EditorView.theme(
+  {
+    '&': {
+      backgroundColor: '#10131a',
+      color: '#e1e2ec',
+      fontSize: '12px',
+      height: '100%',
+    },
+    '.cm-content': {
+      fontFamily: "'JetBrains Mono', monospace",
+      caretColor: '#adc6ff',
+      padding: '8px 0',
+    },
+    '.cm-line': { padding: '0 12px' },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: '#adc6ff' },
+    '.cm-selectionBackground': { backgroundColor: 'rgba(77, 142, 255, 0.16) !important' },
+    '&.cm-focused .cm-selectionBackground': {
+      backgroundColor: 'rgba(77, 142, 255, 0.28) !important',
+    },
+    '.cm-selectionMatch': { backgroundColor: 'rgba(173, 198, 255, 0.12)' },
+    '.cm-gutters': {
+      backgroundColor: '#0b0e15',
+      color: '#6b7183',
+      border: 'none',
+      borderRight: '1px solid #424754',
+      fontFamily: "'JetBrains Mono', monospace",
+      fontSize: '11px',
+    },
+    '.cm-activeLineGutter': { backgroundColor: '#191b23', color: '#c2c6d6' },
+    '.cm-foldGutter .cm-gutterElement': { cursor: 'pointer', color: '#8c909f' },
+    '.cm-foldGutter .cm-gutterElement:hover': { color: '#adc6ff' },
+    '.cm-foldPlaceholder': {
+      backgroundColor: '#272a31',
+      border: '1px solid #424754',
+      color: '#c2c6d6',
+      borderRadius: '4px',
+      padding: '0 6px',
+      margin: '0 2px',
+    },
+    '.cm-matchingBracket': {
+      backgroundColor: 'rgba(173, 198, 255, 0.18)',
+      outline: '1px solid rgba(173, 198, 255, 0.35)',
+    },
+    '.cm-placeholder': { color: '#5a5f6e', fontStyle: 'normal' },
+    '.cm-scroller': { overflow: 'auto', lineHeight: '18px' },
+  },
+  { dark: true }
+);
+
+const parallaxHighlight = HighlightStyle.define([
+  { tag: tags.propertyName, color: '#d0bcff', fontWeight: '500' },
+  { tag: tags.string, color: '#34d399' },
+  { tag: tags.number, color: '#38bdf8' },
+  { tag: tags.bool, color: '#c084fc', fontWeight: '600' },
+  { tag: tags.null, color: '#8c909f', fontWeight: '700' },
+  { tag: [tags.punctuation, tags.separator, tags.bracket], color: '#8c909f' },
+  { tag: tags.invalid, color: '#ffb4ab' },
+]);
 
 /**
- * Map each block-opening line to its closing line by tracking bracket depth
- * outside of string literals. Operates on the raw text so it stays correct for
- * documents the JSON parser would reject.
- */
-export function computeFolds(lines: string[]): FoldMap {
-  const folds: FoldMap = new Map();
-  const stack: number[] = [];
-  let inString = false;
-  let escaped = false;
-
-  lines.forEach((line, index) => {
-    let openedHere = false;
-    for (const ch of line) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (ch === '\\') {
-        if (inString) escaped = true;
-        continue;
-      }
-      if (ch === '"') {
-        inString = !inString;
-        continue;
-      }
-      if (inString) continue;
-
-      if (ch === '{' || ch === '[') {
-        stack.push(index);
-        openedHere = true;
-      } else if (ch === '}' || ch === ']') {
-        const start = stack.pop();
-        // Only fold multi-line blocks; `{}` on one line has nothing to hide.
-        if (start !== undefined && start < index) folds.set(start, index);
-      }
-    }
-    // Silence unused-var lint while keeping the loop readable.
-    void openedHere;
-  });
-
-  return folds;
-}
-
-type TokenKind = 'key' | 'string' | 'number' | 'boolean' | 'null' | 'punct' | 'plain';
-
-interface Token {
-  text: string;
-  kind: TokenKind;
-}
-
-const TOKEN_CLASS: Record<TokenKind, string> = {
-  key: 'text-secondary',
-  string: 'text-emerald-400',
-  number: 'text-sky-400',
-  boolean: 'text-purple-400',
-  null: 'text-on-surface-variant',
-  punct: 'text-on-surface-variant',
-  plain: 'text-on-surface',
-};
-
-/**
- * Tokenize one line of JSON. A string followed by `:` is a key; everything else
- * is classified by literal shape. Line-local, so it is cheap enough to run per
- * visible row.
- */
-export function tokenizeJsonLine(line: string): Token[] {
-  const tokens: Token[] = [];
-  const pattern = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false)\b|\b(null)\b|([{}[\],:])/g;
-
-  let lastIndex = 0;
-  let m: RegExpExecArray | null;
-
-  while ((m = pattern.exec(line)) !== null) {
-    if (m.index > lastIndex) {
-      tokens.push({ text: line.slice(lastIndex, m.index), kind: 'plain' });
-    }
-    if (m[1] !== undefined) {
-      tokens.push({ text: m[1], kind: m[2] ? 'key' : 'string' });
-      if (m[2]) tokens.push({ text: m[2], kind: 'punct' });
-    } else if (m[3] !== undefined) {
-      tokens.push({ text: m[3], kind: 'number' });
-    } else if (m[4] !== undefined) {
-      tokens.push({ text: m[4], kind: 'boolean' });
-    } else if (m[5] !== undefined) {
-      tokens.push({ text: m[5], kind: 'null' });
-    } else if (m[6] !== undefined) {
-      tokens.push({ text: m[6], kind: 'punct' });
-    }
-    lastIndex = pattern.lastIndex;
-  }
-
-  if (lastIndex < line.length) {
-    tokens.push({ text: line.slice(lastIndex), kind: 'plain' });
-  }
-  return tokens;
-}
-
-/** Beyond this, syntax highlighting is dropped to keep typing responsive. */
-const HIGHLIGHT_LINE_BUDGET = 4000;
-
-/**
- * A developer JSON editor: a transparent textarea layered over a highlighted,
- * line-numbered render of the same text. Both layers share font metrics so the
- * caret lines up with the painted tokens.
+ * Developer JSON editor built on CodeMirror 6: line numbers, syntax
+ * highlighting, fold arrows in the gutter (editing keeps working while blocks
+ * are folded), bracket matching, undo history, and parse errors with
+ * line/column in a banner.
  */
 export const JsonCodeEditor: React.FC<JsonCodeEditorProps> = ({
   label,
@@ -321,53 +295,68 @@ export const JsonCodeEditor: React.FC<JsonCodeEditorProps> = ({
 }) => {
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [draftLabel, setDraftLabel] = useState(label);
-  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+  const [lineCount, setLineCount] = useState(1);
 
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const highlightRef = useRef<HTMLDivElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const syntaxError = useMemo(() => findJsonError(value), [value]);
-  const lines = useMemo(() => value.split('\n'), [value]);
-  const folds = useMemo(() => computeFolds(lines), [lines]);
-  const highlightEnabled = lines.length <= HIGHLIGHT_LINE_BUDGET;
 
-  /** Lines hidden inside a collapsed block. */
-  const hiddenLines = useMemo(() => {
-    const hidden = new Set<number>();
-    collapsed.forEach((start) => {
-      const end = folds.get(start);
-      if (end === undefined) return;
-      for (let i = start + 1; i <= end; i += 1) hidden.add(i);
+  useEffect(() => {
+    if (!hostRef.current) return;
+
+    const state = EditorState.create({
+      doc: value,
+      extensions: [
+        lineNumbers(),
+        foldGutter({
+          openText: '▾',
+          closedText: '▸',
+        }),
+        highlightActiveLineGutter(),
+        history(),
+        drawSelection(),
+        bracketMatching(),
+        json(),
+        syntaxHighlighting(parallaxHighlight),
+        parallaxTheme,
+        cmPlaceholder(placeholder),
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) {
+            onChangeRef.current(update.state.doc.toString());
+            setLineCount(update.state.doc.lines);
+          }
+        }),
+      ],
     });
-    return hidden;
-  }, [collapsed, folds]);
 
-  const toggleFold = useCallback((line: number) => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(line)) next.delete(line);
-      else next.add(line);
-      return next;
-    });
-  }, []);
+    const view = new EditorView({ state, parent: hostRef.current });
+    viewRef.current = view;
+    setLineCount(state.doc.lines);
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+    // The editor instance is created once; external value changes sync below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, placeholder]);
 
-  // A textarea cannot hide lines, so while any block is folded the pane shows
-  // the painted layer alone and editing resumes once everything is expanded.
-  const isFolded = collapsed.size > 0;
-  const expandAll = useCallback(() => setCollapsed(new Set()), []);
-
-  const syncScroll = useCallback(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    if (highlightRef.current) {
-      highlightRef.current.scrollTop = ta.scrollTop;
-      highlightRef.current.scrollLeft = ta.scrollLeft;
+  // Sync external value changes (restore from history, Format button, …)
+  // without disturbing the user's own typing.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (current !== value) {
+      view.dispatch({ changes: { from: 0, to: current.length, insert: value } });
+      setLineCount(view.state.doc.lines);
     }
-    if (gutterRef.current) {
-      gutterRef.current.scrollTop = ta.scrollTop;
-    }
-  }, []);
+  }, [value]);
 
   const commitLabel = () => {
     const trimmed = draftLabel.trim();
@@ -375,28 +364,6 @@ export const JsonCodeEditor: React.FC<JsonCodeEditorProps> = ({
     else setDraftLabel(label);
     setIsEditingLabel(false);
   };
-
-  const beginLabelEdit = () => {
-    if (!onSaveLabel) return;
-    setDraftLabel(label);
-    setIsEditingLabel(true);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Tab indents instead of leaving the editor.
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      const ta = e.currentTarget;
-      const { selectionStart, selectionEnd } = ta;
-      const next = `${value.slice(0, selectionStart)}  ${value.slice(selectionEnd)}`;
-      onChange(next);
-      requestAnimationFrame(() => {
-        ta.selectionStart = ta.selectionEnd = selectionStart + 2;
-      });
-    }
-  };
-
-  const errorLine = syntaxError?.line ?? null;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-surface border-r border-outline-variant last:border-r-0 overflow-hidden">
@@ -427,7 +394,11 @@ export const JsonCodeEditor: React.FC<JsonCodeEditorProps> = ({
           ) : (
             <button
               type="button"
-              onClick={beginLabelEdit}
+              onClick={() => {
+                if (!onSaveLabel) return;
+                setDraftLabel(label);
+                setIsEditingLabel(true);
+              }}
               disabled={!onSaveLabel}
               title={onSaveLabel ? 'Click to rename this input' : undefined}
               className="flex items-center gap-1 font-body-md text-xs font-bold text-on-surface hover:text-primary transition-colors group disabled:hover:text-on-surface disabled:cursor-default min-w-0"
@@ -442,21 +413,9 @@ export const JsonCodeEditor: React.FC<JsonCodeEditorProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {isFolded && (
-            <button
-              type="button"
-              onClick={expandAll}
-              className="px-1.5 py-0.5 rounded border border-primary/40 bg-primary/10 text-primary text-[10px] font-mono hover:bg-primary/20 transition-colors"
-              title="Expand all blocks to resume editing"
-            >
-              {collapsed.size} folded &middot; expand all
-            </button>
-          )}
-          <span className="text-on-surface-variant text-[10px] font-mono uppercase tracking-wider">
-            {lines.length} {lines.length === 1 ? 'line' : 'lines'}
-          </span>
-        </div>
+        <span className="text-on-surface-variant text-[10px] font-mono uppercase tracking-wider shrink-0">
+          {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+        </span>
       </div>
 
       {/* Parse error with line/column */}
@@ -477,122 +436,8 @@ export const JsonCodeEditor: React.FC<JsonCodeEditorProps> = ({
         </div>
       )}
 
-      {/* Editor body: gutter + painted layer + transparent textarea */}
-      <div className="flex-1 flex min-h-0 relative font-mono text-xs leading-[18px]">
-        {/* Gutter */}
-        <div
-          ref={gutterRef}
-          className="w-[52px] shrink-0 overflow-hidden bg-surface-container-lowest border-r border-outline-variant select-none"
-        >
-          <div className="py-2">
-            {lines.map((_, i) => {
-              if (hiddenLines.has(i)) return null;
-              const foldEnd = folds.get(i);
-              const isCollapsed = collapsed.has(i);
-              return (
-                <div
-                  key={i}
-                  className={`h-[18px] flex items-center justify-end gap-0.5 pr-1.5 ${
-                    errorLine === i + 1 ? 'bg-error/20' : ''
-                  }`}
-                >
-                  {foldEnd !== undefined ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleFold(i)}
-                      title={isCollapsed ? 'Expand block' : 'Collapse block'}
-                      aria-label={isCollapsed ? 'Expand block' : 'Collapse block'}
-                      className="text-on-surface-variant hover:text-primary transition-colors"
-                    >
-                      <ChevronRight
-                        className={`w-3 h-3 transition-transform ${isCollapsed ? '' : 'rotate-90'}`}
-                      />
-                    </button>
-                  ) : (
-                    <span className="w-3" />
-                  )}
-                  <span
-                    className={`tabular-nums ${
-                      errorLine === i + 1 ? 'text-error font-bold' : 'text-on-surface-variant/60'
-                    }`}
-                  >
-                    {i + 1}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Code area */}
-        <div className="flex-1 relative min-w-0">
-          <div
-            ref={highlightRef}
-            aria-hidden="true"
-            className="absolute inset-0 overflow-hidden py-2 px-3 whitespace-pre"
-          >
-            {lines.map((line, i) => {
-              if (hiddenLines.has(i)) return null;
-              const isCollapsed = collapsed.has(i);
-              return (
-                <div
-                  key={i}
-                  className={`h-[18px] ${errorLine === i + 1 ? 'bg-error/15 -mx-3 px-3' : ''}`}
-                >
-                  {highlightEnabled ? (
-                    tokenizeJsonLine(line).map((t, j) => (
-                      <span key={j} className={TOKEN_CLASS[t.kind]}>
-                        {t.text}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-on-surface">{line}</span>
-                  )}
-                  {isCollapsed && (
-                    <span className="ml-1 px-1.5 rounded bg-surface-container-high text-on-surface-variant text-[10px]">
-                      &#8230; {(folds.get(i) ?? i) - i} lines
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {isFolded ? (
-            <div
-              className="absolute inset-0 overflow-auto cursor-default"
-              onScroll={(e) => {
-                if (highlightRef.current) {
-                  highlightRef.current.scrollTop = e.currentTarget.scrollTop;
-                  highlightRef.current.scrollLeft = e.currentTarget.scrollLeft;
-                }
-                if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
-              }}
-            >
-              {/* Spacer that gives the folded view the same scroll extent. */}
-              <div style={{ height: (lines.length - hiddenLines.size) * 18 + 16 }} />
-            </div>
-          ) : (
-            <textarea
-              ref={textareaRef}
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onScroll={syncScroll}
-              onKeyDown={handleKeyDown}
-              readOnly={readOnly}
-              spellCheck={false}
-              wrap="off"
-              aria-label={`${label} JSON`}
-              placeholder={placeholder}
-              className={`absolute inset-0 w-full h-full py-2 px-3 bg-transparent resize-none outline-none border-none font-mono text-xs leading-[18px] whitespace-pre overflow-auto caret-primary selection:bg-primary/30 placeholder:text-on-surface-variant/50 ${
-                // The painted layer supplies the colours; the raw text stays
-                // visible when highlighting is off for very large documents.
-                highlightEnabled ? 'text-transparent' : 'text-on-surface'
-              }`}
-            />
-          )}
-        </div>
-      </div>
+      {/* CodeMirror host */}
+      <div ref={hostRef} className="flex-1 min-h-0 overflow-hidden" />
     </div>
   );
 };

@@ -37,6 +37,8 @@ interface TeamState {
   myInvitations: TeamInvitation[];
   loading: boolean;
   error: string | null;
+  /** Success/info message from the last action (e.g. invite email status). */
+  notice: string | null;
   loadTeams: () => Promise<void>;
   setActiveTeam: (id: string | null) => void;
   loadTeamDetail: () => Promise<void>;
@@ -47,6 +49,8 @@ interface TeamState {
   acceptInvitation: (token: string) => Promise<string | null>;
   declineInvitation: (id: string) => Promise<void>;
   removeMember: (userId: string) => Promise<void>;
+  setMemberRole: (userId: string, role: 'owner' | 'member') => Promise<void>;
+  clearNotice: () => void;
   reset: () => void;
 }
 
@@ -58,6 +62,7 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   myInvitations: [],
   loading: false,
   error: null,
+  notice: null,
 
   loadTeams: async () => {
     if (!supabase) return;
@@ -209,6 +214,24 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       });
       if (error) throw error;
       await get().loadTeamDetail();
+
+      // Email the invitee a sign-in link so people who aren't on the platform
+      // yet get pulled in; the in-app invitation is waiting once they arrive.
+      // Uses Supabase's magic-link mail — customize the template (and add
+      // custom SMTP for real volume) in the Supabase dashboard.
+      const { error: mailError } = await sb.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: window.location.origin,
+        },
+      });
+      set({
+        error: null,
+        notice: mailError
+          ? `Invitation recorded for ${email}, but the email could not be sent (${mailError.message}). They can still sign up with that address and accept here.`
+          : `Invitation recorded and a sign-in email was sent to ${email}.`,
+      });
       return true;
     } catch (err: any) {
       set({ error: String(err?.message ?? err) });
@@ -270,8 +293,34 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     }
   },
 
+  setMemberRole: async (userId, role) => {
+    const teamId = get().activeTeamId;
+    if (!teamId) return;
+    try {
+      const sb = requireSupabase();
+      const { error } = await sb.rpc('set_member_role', {
+        t: teamId,
+        member: userId,
+        new_role: role,
+      });
+      if (error) throw error;
+      await Promise.all([get().loadTeamDetail(), get().loadTeams()]);
+    } catch (err: any) {
+      set({ error: String(err?.message ?? err) });
+    }
+  },
+
+  clearNotice: () => set({ notice: null }),
+
   reset: () =>
-    set({ teams: [], activeTeamId: null, members: [], teamInvitations: [], myInvitations: [] }),
+    set({
+      teams: [],
+      activeTeamId: null,
+      members: [],
+      teamInvitations: [],
+      myInvitations: [],
+      notice: null,
+    }),
 }));
 
 /** True when data operations should target Supabase instead of local SQLite. */

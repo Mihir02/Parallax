@@ -10,6 +10,16 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 export const cloudConfigured = Boolean(url && anonKey);
 
+/**
+ * Captured before createClient touches the URL: did this page load arrive via
+ * an email link? Magic-link/signup arrivals are passwordless — the app offers
+ * to set a password once. (Recovery links fire PASSWORD_RECOVERY separately.)
+ */
+export const emailLinkArrival: string | null =
+  typeof window !== 'undefined'
+    ? (/[#&]type=(magiclink|signup|invite)\b/.exec(window.location.hash)?.[1] ?? null)
+    : null;
+
 export const supabase: SupabaseClient | null = cloudConfigured
   ? createClient(url!, anonKey!)
   : null;

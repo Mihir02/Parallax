@@ -3,11 +3,15 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { KeyRound } from 'lucide-react';
 
 /**
- * Shown automatically when the user arrives via a password-recovery email link
- * (Supabase signs them in and fires PASSWORD_RECOVERY).
+ * Password-setting dialog for two email-link arrivals:
+ * - recovery link (PASSWORD_RECOVERY): must set a new password, no skip;
+ * - magic-link / invite sign-in: the account is passwordless, offer to set
+ *   one now — skippable, they can always use "Forgot password?" later.
  */
 export const ResetPasswordModal: React.FC = () => {
   const recoveryMode = useAuthStore((s) => s.recoveryMode);
+  const passwordSetupSuggested = useAuthStore((s) => s.passwordSetupSuggested);
+  const dismissPasswordSetup = useAuthStore((s) => s.dismissPasswordSetup);
   const loading = useAuthStore((s) => s.loading);
   const error = useAuthStore((s) => s.error);
   const updatePassword = useAuthStore((s) => s.updatePassword);
@@ -15,7 +19,8 @@ export const ResetPasswordModal: React.FC = () => {
   const [confirm, setConfirm] = useState('');
   const [mismatch, setMismatch] = useState(false);
 
-  if (!recoveryMode) return null;
+  const welcome = !recoveryMode && passwordSetupSuggested;
+  if (!recoveryMode && !welcome) return null;
 
   const submit = async () => {
     if (password !== confirm) {
@@ -33,10 +38,13 @@ export const ResetPasswordModal: React.FC = () => {
     <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
       <div className="bg-surface-container border border-outline-variant rounded-lg w-full max-w-sm p-5 flex flex-col gap-4 shadow-2xl">
         <h3 className="font-headline-md text-headline-md font-bold text-on-surface flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-primary" /> Set a new password
+          <KeyRound className="w-4 h-4 text-primary" />
+          {welcome ? 'Set a password' : 'Set a new password'}
         </h3>
         <p className="font-body-sm text-body-sm text-on-surface-variant">
-          You followed a password-reset link — choose a new password to finish.
+          {welcome
+            ? "You signed in through an email link, so your account has no password yet. Set one now to sign in normally next time — or skip and use email links."
+            : 'You followed a password-reset link — choose a new password to finish.'}
         </p>
 
         <input
@@ -71,8 +79,17 @@ export const ResetPasswordModal: React.FC = () => {
           disabled={loading || password.length < 6}
           className="w-full py-2 rounded bg-primary text-on-primary font-bold font-label-md text-label-md hover:brightness-110 transition-all disabled:opacity-50"
         >
-          {loading ? 'Saving…' : 'Save New Password'}
+          {loading ? 'Saving…' : welcome ? 'Set Password' : 'Save New Password'}
         </button>
+
+        {welcome && (
+          <button
+            onClick={dismissPasswordSetup}
+            className="font-label-md text-label-md text-on-surface-variant hover:text-on-surface"
+          >
+            Skip for now
+          </button>
+        )}
       </div>
     </div>
   );

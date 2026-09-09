@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Session, User } from '@supabase/supabase-js';
-import { cloudConfigured, supabase } from '../lib/supabase';
+import { cloudConfigured, emailLinkArrival, supabase } from '../lib/supabase';
 
 export interface TotpFactor {
   id: string;
@@ -32,6 +32,9 @@ interface AuthState {
   /** Error carried in the URL hash by a failed email link (expired OTP etc). */
   linkError: string | null;
   clearLinkError: () => void;
+  /** Arrived passwordless via an email link — offer to set a password once. */
+  passwordSetupSuggested: boolean;
+  dismissPasswordSetup: () => void;
   /** Verified TOTP factors on the account. */
   factors: TotpFactor[];
   init: () => void;
@@ -62,9 +65,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   recoveryMode: false,
   notice: null,
   linkError: null,
+  passwordSetupSuggested: false,
   factors: [],
 
   clearLinkError: () => set({ linkError: null }),
+  dismissPasswordSetup: () => set({ passwordSetupSuggested: false }),
 
   init: () => {
     if (initialized || !supabase) return;
@@ -86,13 +91,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     void supabase.auth.getSession().then(({ data }) => {
       set({ session: data.session, user: data.session?.user ?? null });
-      if (data.session) void get().loadFactors();
+      if (data.session) {
+        void get().loadFactors();
+        // A magic-link/signup/invite arrival is passwordless; offer to set one.
+        if (emailLinkArrival) set({ passwordSetupSuggested: true });
+      }
     });
     supabase.auth.onAuthStateChange((event, session) => {
       set({ session, user: session?.user ?? null });
       // Arriving through a reset-password email link.
       if (event === 'PASSWORD_RECOVERY') set({ recoveryMode: true });
-      if (event === 'SIGNED_IN') void get().loadFactors();
+      if (event === 'SIGNED_IN') {
+        void get().loadFactors();
+        // A magic-link/signup arrival is passwordless; offer to set one.
+        if (emailLinkArrival) set({ passwordSetupSuggested: true });
+      }
       if (event === 'SIGNED_OUT') set({ factors: [], mfaPending: false });
     });
   },
@@ -156,7 +169,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     if (!supabase) return;
-    await supabase.auth.signOut();
+    // Local scope: sign out THIS browser only, not every device the account
+    // is signed in on.
+    await supabase.auth.signOut({ scope: 'local' });
     set({ session: null, user: null, factors: [], mfaPending: false });
   },
 
@@ -185,7 +200,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ loading: false, error: error.message });
       return false;
     }
-    set({ loading: false, recoveryMode: false, notice: 'Password updated.' });
+    set({
+      loading: false,
+      recoveryMode: false,
+      passwordSetupSuggested: false,
+      notice: 'Password updated.',
+    });
     return true;
   },
 

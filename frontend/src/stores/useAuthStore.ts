@@ -29,6 +29,9 @@ interface AuthState {
   recoveryMode: boolean;
   /** Info notice (e.g. "reset email sent"). */
   notice: string | null;
+  /** Error carried in the URL hash by a failed email link (expired OTP etc). */
+  linkError: string | null;
+  clearLinkError: () => void;
   /** Verified TOTP factors on the account. */
   factors: TotpFactor[];
   init: () => void;
@@ -58,11 +61,29 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   mfaPending: false,
   recoveryMode: false,
   notice: null,
+  linkError: null,
   factors: [],
+
+  clearLinkError: () => set({ linkError: null }),
 
   init: () => {
     if (initialized || !supabase) return;
     initialized = true;
+
+    // A failed email link (expired/used magic link, bad recovery link) lands
+    // with the error in the URL hash. Surface it instead of ignoring it.
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const description = hash.get('error_description');
+    if (description) {
+      const friendly =
+        hash.get('error_code') === 'otp_expired'
+          ? 'That sign-in link is no longer valid — links are single-use and expire quickly ' +
+            '(email scanners can also consume them). Sign in with your password, or sign up ' +
+            'with the invited email; any team invitation will be waiting for you.'
+          : description.replace(/\+/g, ' ');
+      set({ linkError: friendly });
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     void supabase.auth.getSession().then(({ data }) => {
       set({ session: data.session, user: data.session?.user ?? null });
       if (data.session) void get().loadFactors();

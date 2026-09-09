@@ -52,6 +52,8 @@ export const App: React.FC = () => {
 
   const initAuth = useAuthStore((s) => s.init);
   const authUser = useAuthStore((s) => s.user);
+  const linkError = useAuthStore((s) => s.linkError);
+  const clearLinkError = useAuthStore((s) => s.clearLinkError);
   const loadTeams = useTeamStore((s) => s.loadTeams);
   const loadMyInvitations = useTeamStore((s) => s.loadMyInvitations);
   const resetTeams = useTeamStore((s) => s.reset);
@@ -97,6 +99,19 @@ export const App: React.FC = () => {
 
   return (
     <div className="bg-surface-dim text-on-surface h-screen w-full overflow-hidden flex flex-col font-body-md text-body-md antialiased selection:bg-primary-container selection:text-on-primary-container">
+      {linkError && (
+        <div className="flex items-start gap-sm px-md py-2 bg-error-container/25 border-b border-error/40 text-error shrink-0 z-20">
+          <span className="material-symbols-outlined text-[18px] shrink-0">link_off</span>
+          <span className="font-body-sm text-body-sm flex-1 select-text">{linkError}</span>
+          <button
+            onClick={clearLinkError}
+            aria-label="Dismiss"
+            className="shrink-0 hover:opacity-70 transition-opacity"
+          >
+            <span className="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+      )}
       <div className="flex flex-1 overflow-hidden pb-8 relative">
         {/* Sidebar: brand, navigation, collections */}
         <aside
